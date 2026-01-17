@@ -1,0 +1,561 @@
+# Terraform Practice Lab with Raspberry Pi
+
+A complete hands-on learning environment to master Terraform using your laptop and Raspberry Pi - no cloud costs required.
+
+```
+┌─────────────────────────────────────────────────────────────────────┐
+│                    TERRAFORM HOMELAB                                │
+│                                                                     │
+│   Laptop                              Raspberry Pi                  │
+│   ┌─────────────┐      SSH           ┌─────────────────┐            │
+│   │  Terraform  │◄──────────────────►│  K3s + Docker   │            │
+│   │  kubectl    │                    │  Progress Track │            │
+│   │  Helm       │                    │  Practice Tasks │            │
+│   └─────────────┘                    └─────────────────┘            │
+│                                                                     │
+│   10 Practice Tasks | Web Dashboard | CLI Progress Tracker          │
+└─────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+⏺ The current lab simulates Azure infrastructure services, not Azure DevOps specifically. Here's the distinction:
+
+  What this lab DOES simulate (Azure Infrastructure):
+  ┌───────────────────────┬─────────────────────────────────┐
+  │     Local Service     │        Azure Equivalent         │
+  ├───────────────────────┼─────────────────────────────────┤
+  │ K3s (Kubernetes)      │ AKS (Azure Kubernetes Service)  │
+  ├───────────────────────┼─────────────────────────────────┤
+  │ Local Docker Registry │ ACR (Azure Container Registry)  │
+  ├───────────────────────┼─────────────────────────────────┤
+  │ Docker containers     │ ACI (Azure Container Instances) │
+  ├───────────────────────┼─────────────────────────────────┤
+  │ HashiCorp Vault       │ Azure Key Vault                 │
+  ├───────────────────────┼─────────────────────────────────┤
+  │ Prometheus/Grafana    │ Azure Monitor                   │
+  ├───────────────────────┼─────────────────────────────────┤
+  │ Persistent Volumes    │ Azure Disk/Storage              │
+  ├───────────────────────┼─────────────────────────────────┤
+  │ NGINX Ingress         │ Azure Application Gateway       │
+  └───────────────────────┴─────────────────────────────────┘
+
+## Table of Contents
+
+1. [Prerequisites](#1-prerequisites)
+2. [Step 1: Prepare Your Raspberry Pi](#step-1-prepare-your-pi)
+3. [Step 2: Setup Your Laptop](#step-2-setup-your-laptop)
+4. [Step 3: Install Progress Tracker](#step-3-install-progress-tracker)
+5. [Step 4: Start Learning](#step-4-start-learning)
+6. [Step 5: Track Your Progress](#step-5-track-your-progress)
+7. [Learning Path](#learning-path)
+8. [Task Reference](#task-reference)
+9. [Useful Commands](#useful-commands)
+10. [Troubleshooting](#troubleshooting)
+
+---
+
+## 1. Prerequisites
+
+### Hardware Required
+- **Laptop** (macOS, Linux, or Windows with WSL)
+- **Raspberry Pi 4** (4GB+ RAM recommended) with:
+  - Raspberry Pi OS (64-bit)
+  - Power supply
+  - MicroSD card (32GB+)
+  - Network connection (Ethernet or WiFi)
+
+### Before You Begin
+- [ ] Raspberry Pi is powered on and connected to your network
+- [ ] You know your Raspberry Pi's IP address
+- [ ] You can SSH to your Pi: `ssh pi@192.168.1.17`
+- [ ] Default password is `raspberry` (change it with `passwd`)
+
+### Find Your Pi's IP Address
+```bash
+# On Raspberry Pi (if you have monitor attached)
+hostname -I
+
+# Or scan your network from laptop
+# macOS/Linux:
+arp -a | grep raspberry
+# Or use: ping raspberrypi.local
+```
+
+---
+
+## Step 1: Prepare Your Raspberry Pi
+
+### 1.1 Copy Setup Script to Pi
+From your laptop terminal:
+```bash
+# Navigate to this project folder
+cd /path/to/TERRAFORM_PRACTICE
+
+# Copy the setup script
+scp scripts/setup-pi.sh pi@192.168.1.17:~/
+```
+
+### 1.2 Run Setup Script on Pi
+```bash
+# SSH into your Pi
+ssh pi@192.168.1.17
+
+# Make script executable and run it
+chmod +x setup-pi.sh
+./setup-pi.sh
+```
+
+This script installs:
+- ✅ Docker
+- ✅ K3s (lightweight Kubernetes)
+- ✅ Terraform
+- ✅ Required tools (curl, git, jq, etc.)
+
+### 1.3 Logout and Login Again
+```bash
+# Exit SSH session
+exit
+
+# Login again (required for Docker permissions)
+ssh pi@192.168.1.17
+
+# Verify installations
+docker --version
+k3s kubectl get nodes
+terraform --version
+```
+
+**Expected output:**
+```
+NAME         STATUS   ROLES                  AGE   VERSION
+raspberrypi  Ready    control-plane,master   1m    v1.27.x+k3s1
+```
+
+---
+
+## Step 2: Setup Your Laptop
+
+### 2.1 Run Laptop Setup Script
+From your laptop:
+```bash
+# Navigate to project folder
+cd /path/to/TERRAFORM_PRACTICE
+
+# Run setup script
+./scripts/setup-laptop.sh
+```
+
+When prompted, enter your Raspberry Pi's IP address.
+
+This script installs:
+- ✅ Terraform
+- ✅ kubectl
+- ✅ Helm
+- ✅ SSH key (and copies to Pi)
+- ✅ Kubeconfig from Pi
+- ✅ Useful shell aliases
+
+### 2.2 Load Shell Aliases
+```bash
+# Reload your shell or run:
+source ~/terraform-homelab/scripts/aliases.sh
+```
+
+### 2.3 Verify Connection to Pi
+```bash
+# Test Kubernetes connection
+export KUBECONFIG=/home/pi/.kube/config
+kubectl get nodes
+
+# Test SSH
+ssh pi@192.168.1.17 "echo 'Connection successful!'"
+```
+
+---
+
+## Step 3: Install Progress Tracker
+
+The Progress Tracker shows your learning completion percentage.
+
+### 3.1 Copy Tracker to Pi
+```bash
+# From your laptop
+scp -r progress-tracker pi@192.168.1.17:~/
+```
+
+### 3.2 Install on Pi
+
+**Option A: CLI Only (Quick - Recommended to start)**
+```bash
+ssh pi@192.168.1.17
+cd ~/progress-tracker
+./install-cli-only.sh
+```
+
+**Option B: Full Install (Web Dashboard + CLI)**
+```bash
+ssh pi@192.168.1.17
+cd ~/progress-tracker
+./build-and-deploy.sh
+```
+
+### 3.3 Test Progress Tracker
+```bash
+# On Pi, run:
+terraform-progress
+```
+
+You should see:
+```
+╔══════════════════════════════════════════════════════════════════╗
+║         TERRAFORM LEARNING PROGRESS - RASPBERRY PI LAB          ║
+╚══════════════════════════════════════════════════════════════════╝
+
+  ○ [01] Basic Kubernetes Deployment    [░░░░░░░░░░░░░░░░░░░░]   0%
+  ○ [02] Monitoring Stack               [░░░░░░░░░░░░░░░░░░░░]   0%
+  ...
+
+  Overall Progress: [░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░]   0%
+```
+
+---
+
+## Step 4: Start Learning
+
+### 4.1 Choose Your First Task
+Start with **Task 01 - Basic Kubernetes Deployment**:
+```bash
+# On your laptop
+cd /path/to/TERRAFORM_PRACTICE/tasks/01-basic-deployment
+```
+
+### 4.2 Update Variables
+Edit `variables.tf` with your Pi's IP:
+```bash
+# Open in your editor
+nano variables.tf
+# OR
+code variables.tf
+```
+
+Change:
+```hcl
+variable "raspberry_pi_ip" {
+  default = "192.168.1.17"  # ← Change to YOUR Pi's IP
+}
+```
+
+### 4.3 Deploy with Terraform
+```bash
+# Initialize Terraform (downloads providers)
+terraform init
+
+# Preview what will be created
+terraform plan
+
+# Apply the configuration
+terraform apply
+```
+
+Type `yes` when prompted.
+
+### 4.4 Verify the Deployment
+```bash
+# Check pods are running
+kubectl get pods -n task01-basic
+
+# Check the service
+kubectl get svc -n task01-basic
+
+# Access the application
+curl http://192.168.1.17:30001
+```
+
+### 4.5 Check Your Progress
+```bash
+# SSH to Pi
+ssh pi@192.168.1.17
+
+# Run progress tracker
+terraform-progress
+```
+
+You should now see Task 01 at 100%! 🎉
+
+### 4.6 Cleanup (Optional)
+When done experimenting with a task:
+```bash
+terraform destroy
+```
+
+---
+
+## Step 5: Track Your Progress
+
+### CLI Progress (SSH to Pi)
+```bash
+ssh pi@192.168.1.17
+terraform-progress
+```
+
+### Web Dashboard (if full install done)
+Open in browser:
+```
+http://192.168.1.17:30999
+```
+
+### Progress Indicators
+| Symbol | Meaning |
+|--------|---------|
+| ✓ Green | Task completed (100%) |
+| ◐ Yellow | Task partially done |
+| ○ Red | Task not started (0%) |
+
+---
+
+## Learning Path
+
+### Recommended Order
+
+#### Week 1: Fundamentals
+| Day | Task | Focus |
+|-----|------|-------|
+| 1-2 | **01 - Basic Deployment** | K8s basics, deployments, services |
+| 3-4 | **04 - Container Instances** | Docker provider, containers |
+| 5-7 | **08 - ConfigMaps & Secrets** | Configuration management |
+
+#### Week 2: Storage & Security
+| Day | Task | Focus |
+|-----|------|-------|
+| 1-2 | **06 - Persistent Storage** | PVs, PVCs, databases |
+| 3-4 | **05 - Secrets Management** | HashiCorp Vault |
+| 5-7 | **03 - Local Registry** | Private container registry |
+
+#### Week 3: Networking & Monitoring
+| Day | Task | Focus |
+|-----|------|-------|
+| 1-2 | **07 - Ingress Controller** | Routing, load balancing |
+| 3-5 | **02 - Monitoring Stack** | Prometheus, Grafana |
+
+#### Week 4: Advanced
+| Day | Task | Focus |
+|-----|------|-------|
+| 1-3 | **09 - Multi-tier App** | Full-stack application |
+| 4-7 | **10 - Helm Deployments** | Helm charts with Terraform |
+
+---
+
+## Task Reference
+
+| # | Task | Port | What You Learn |
+|---|------|------|----------------|
+| 01 | Basic Deployment | 30001 | K8s deployments, services |
+| 02 | Monitoring | 30090, 30030 | Prometheus, Grafana |
+| 03 | Docker Registry | 30500 | Private registry (like ACR) |
+| 04 | Container Instances | 8080, 8081 | Docker provider (like ACI) |
+| 05 | Secrets Management | 30820 | Vault (like Key Vault) |
+| 06 | Storage | 30543, 30900 | PVs, PostgreSQL, MinIO |
+| 07 | Ingress | 30080 | NGINX Ingress, routing |
+| 08 | ConfigMaps | 30880 | Configuration, secrets |
+| 09 | Multi-tier App | 30800, 30801 | Full-stack deployment |
+| 10 | Helm | 30880 | Helm charts |
+
+---
+
+## Useful Commands
+
+### Terraform
+```bash
+terraform init      # Initialize, download providers
+terraform plan      # Preview changes
+terraform apply     # Apply changes
+terraform destroy   # Remove all resources
+terraform fmt       # Format code
+terraform validate  # Validate configuration
+```
+
+### Kubernetes (kubectl)
+```bash
+kubectl get pods -A              # All pods in all namespaces
+kubectl get svc -A               # All services
+kubectl get ns                   # All namespaces
+kubectl logs -n <ns> <pod>       # View pod logs
+kubectl describe pod -n <ns> <pod>  # Pod details
+kubectl exec -it -n <ns> <pod> -- sh  # Shell into pod
+```
+
+### On Raspberry Pi
+```bash
+terraform-progress               # Check learning progress
+sudo k3s kubectl get pods -A     # K3s kubectl
+docker ps                        # Running containers
+docker logs <container>          # Container logs
+```
+
+### Shell Aliases (after setup)
+```bash
+tf    # terraform
+tfi   # terraform init
+tfp   # terraform plan
+tfa   # terraform apply
+tfd   # terraform destroy
+k     # kubectl
+sshpi # ssh to raspberry pi
+```
+
+---
+
+## Troubleshooting
+
+### Cannot connect to Pi via SSH
+```bash
+# Check Pi is on the network
+ping 192.168.1.17
+
+# Try with verbose output
+ssh -v pi@192.168.1.17
+
+# If password denied, ensure you're using correct password
+# Default: raspberry
+```
+
+### kubectl cannot connect
+```bash
+# Ensure kubeconfig is set
+export KUBECONFIG=/home/pi/.kube/config
+
+# Check kubeconfig has correct IP (not 127.0.0.1)
+cat /home/pi/.kube/config | grep server
+
+# If wrong, re-copy from Pi
+scp pi@192.168.1.17:~/k3s-config/kubeconfig.yaml /home/pi/.kube/config
+```
+
+### Terraform errors
+```bash
+# Re-initialize
+rm -rf .terraform .terraform.lock.hcl
+terraform init
+
+# Check for syntax errors
+terraform validate
+
+# View detailed errors
+TF_LOG=DEBUG terraform apply
+```
+
+### Pods stuck in Pending
+```bash
+# Check why
+kubectl describe pod -n <namespace> <pod-name>
+
+# Common issues:
+# - Insufficient resources → reduce replicas or resource limits
+# - Storage not available → check PV/PVC
+```
+
+### Docker permission denied on Pi
+```bash
+# Add user to docker group
+sudo usermod -aG docker $USER
+
+# Logout and login again
+exit
+ssh pi@192.168.1.17
+```
+
+### K3s not responding
+```bash
+# On Pi, check K3s status
+sudo systemctl status k3s
+
+# Restart if needed
+sudo systemctl restart k3s
+
+# Check logs
+sudo journalctl -u k3s -f
+```
+
+---
+
+## Project Structure
+
+```
+TERRAFORM_PRACTICE/
+├── README                      
+├── scripts/
+│   ├── setup-pi.sh  # Pi setup script
+│   └── setup-laptop.sh        # Laptop setup script
+├── progress-tracker/
+│   ├── app/                   # Progress tracker app
+│   ├── terraform/             # Tracker deployment
+│   └── README.md              # Tracker docs
+└── tasks/
+    ├── README.md              # Tasks overview
+    ├── 01-basic-deployment/
+    ├── 02-monitoring-stack/
+    ├── 03-local-registry/
+    ├── 04-container-instances/
+    ├── 05-secrets-management/
+    ├── 06-persistent-storage/
+    ├── 07-ingress-controller/
+    ├── 08-configmaps-secrets/
+    ├── 09-multi-tier-app/
+    └── 10-helm-deployments/
+```
+
+---
+
+## Quick Reference Card
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│                     QUICK REFERENCE                             │
+├─────────────────────────────────────────────────────────────────┤
+│ SETUP                                                           │
+│   Pi:     ./scripts/setup-pi.sh                       │
+│   Laptop: ./scripts/setup-laptop.sh                             │
+│                                                                 │
+│ PROGRESS                                                        │
+│   CLI:    ssh pi@<ip> "terraform-progress"                      │
+│   Web:    http://192.168.1.17:30999                        │
+│                                                                 │
+│ WORKFLOW                                                        │
+│   1. cd tasks/<task-folder>                                     │
+│   2. Edit variables.tf (set Pi IP)                              │
+│   3. terraform init                                             │
+│   4. terraform apply                                            │
+│   5. Verify (see task README)                                   │
+│   6. terraform destroy (when done)                              │
+│                                                                 │
+│ USEFUL COMMANDS                                                 │
+│   kubectl get pods -A          # See all pods                   │
+│   kubectl get svc -A           # See all services               │
+│   kubectl logs -n <ns> <pod>   # View logs                      │
+│   terraform plan               # Preview changes                │
+│   terraform apply              # Deploy                         │
+│   terraform destroy            # Cleanup                        │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## Next Steps After Completing All Tasks
+
+1. **Create your own modules** - Abstract common patterns
+2. **Set up CI/CD** - Automate with GitHub Actions
+3. **Try remote state** - Use Terraform Cloud or S3 backend
+4. **Explore more providers** - AWS, GCP, Azure (with free tiers)
+5. **Learn Terragrunt** - DRY Terraform configurations
+6. **Contribute** - Share your own practice tasks!
+
+---
+
+## Support
+
+- **Terraform Docs**: https://www.terraform.io/docs
+- **Kubernetes Docs**: https://kubernetes.io/docs
+- **K3s Docs**: https://docs.k3s.io
+
+Happy Learning! 🚀
