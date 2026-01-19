@@ -220,6 +220,12 @@ resource "kubernetes_deployment" "env_demo" {
     namespace = kubernetes_namespace.config_demo.metadata[0].name
   }
 
+  # Pi4 4GB: Allow time for image pull
+  timeouts {
+    create = "5m"
+    update = "5m"
+  }
+
   spec {
     replicas = 1
 
@@ -277,7 +283,7 @@ resource "kubernetes_deployment" "env_demo" {
           resources {
             limits = {
               cpu    = "50m"
-              memory = "64Mi"
+              memory = "32Mi"
             }
           }
         }
@@ -291,6 +297,12 @@ resource "kubernetes_deployment" "file_demo" {
   metadata {
     name      = "file-demo"
     namespace = kubernetes_namespace.config_demo.metadata[0].name
+  }
+
+  # Pi4 4GB: Allow time for image pull
+  timeouts {
+    create = "5m"
+    update = "5m"
   }
 
   spec {
@@ -334,7 +346,7 @@ resource "kubernetes_deployment" "file_demo" {
           resources {
             limits = {
               cpu    = "50m"
-              memory = "64Mi"
+              memory = "32Mi"
             }
           }
         }
@@ -370,6 +382,12 @@ resource "kubernetes_deployment" "nginx_demo" {
   metadata {
     name      = "nginx-demo"
     namespace = kubernetes_namespace.config_demo.metadata[0].name
+  }
+
+  # Pi4 4GB: Allow time for image pull
+  timeouts {
+    create = "5m"
+    update = "5m"
   }
 
   spec {
@@ -409,8 +427,8 @@ resource "kubernetes_deployment" "nginx_demo" {
 
           resources {
             limits = {
-              cpu    = "100m"
-              memory = "128Mi"
+              cpu    = "50m"
+              memory = "32Mi"
             }
           }
         }

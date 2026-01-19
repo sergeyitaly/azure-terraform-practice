@@ -3,36 +3,88 @@
 ## Objective
 Deploy a simple web application to K3s on your Raspberry Pi using Terraform.
 
-## What You'll Learn
+## Learning Objectives
 - Kubernetes provider configuration
 - Creating namespaces
 - Deploying applications with Deployments
 - Exposing services with NodePort
 
-## Local Equivalent to Azure
+## Azure Equivalent
 | Azure Service | Local Equivalent |
 |---------------|------------------|
 | AKS | K3s on Raspberry Pi |
 | Azure Load Balancer | NodePort Service |
 
+---
+
+## Terraform Resources to Create
+
+| Resource Type | Name | Purpose |
+|---------------|------|---------|
+| `kubernetes_namespace` | `task01-basic` | Isolated environment for this task |
+| `kubernetes_deployment` | `nginx` | Runs nginx pods with replicas |
+| `kubernetes_service` | `nginx` (NodePort) | Exposes nginx externally |
+
+### Resource Diagram
+```
+┌─────────────────────────────────────────────────┐
+│ Namespace: task01-basic                         │
+│  ┌─────────────────────────────────────────┐    │
+│  │ Deployment: nginx                       │    │
+│  │  ┌─────────┐  ┌─────────┐               │    │
+│  │  │ Pod     │  │ Pod     │  (replicas)   │    │
+│  │  │ nginx   │  │ nginx   │               │    │
+│  │  └─────────┘  └─────────┘               │    │
+│  └─────────────────────────────────────────┘    │
+│                      │                          │
+│  ┌───────────────────▼─────────────────────┐    │
+│  │ Service: nginx (NodePort: 30001)        │    │
+│  └─────────────────────────────────────────┘    │
+└─────────────────────────────────────────────────┘
+                       │
+                       ▼
+              External Access
+           http://<PI_IP>:30001
+```
+
+---
+
+## Service Endpoints
+
+| Service | Port | URL | Expected Result |
+|---------|------|-----|-----------------|
+| Nginx | 30001 | `http://<PI_IP>:30001` | Nginx welcome page |
+
+---
+
 ## Instructions
 
-1. Review the `main.tf` file
-2. Update the `variables.tf` with your Pi's IP address
-3. Run Terraform:
+1. Update `variables.tf` with your Pi's IP address
+2. Run Terraform:
    ```bash
    terraform init
    terraform plan
    terraform apply
    ```
 
+---
+
 ## Verification Steps
 
 ### From your laptop:
 ```bash
-# Check the deployment
-export KUBECONFIG=/home/pi/.kube/config
+export KUBECONFIG=~/.kube/pi-config
+
+# Check namespace exists
+kubectl get ns task01-basic
+
+# Check deployment
+kubectl get deploy -n task01-basic
+
+# Check pods are running
 kubectl get pods -n task01-basic
+
+# Check service
 kubectl get svc -n task01-basic
 ```
 
@@ -56,16 +108,24 @@ sudo k3s kubectl logs -n task01-basic -l app=nginx
 sudo k3s kubectl describe svc nginx -n task01-basic
 ```
 
+---
+
 ## Expected Output
 - Nginx welcome page at `http://192.168.1.17:30001`
 - 2 running pods in the `task01-basic` namespace
+- Service of type NodePort on port 30001
+
+---
 
 ## Cleanup
 ```bash
 terraform destroy
 ```
 
+---
+
 ## Challenge
 - Modify the deployment to use 3 replicas
 - Change the NodePort to a different port
 - Add resource limits to the containers
+- Add a readiness probe to the deployment

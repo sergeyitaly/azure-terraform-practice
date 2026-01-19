@@ -22,23 +22,33 @@ resource "docker_volume" "app_data" {
   name = "terraform-data"
 }
 
-# Pull required images
+# Use local images without pulling (assumes they're already on the Pi)
 resource "docker_image" "nginx" {
-  name = "nginx:alpine"
+  name         = "nginx:alpine"
+  keep_locally = true
+  force_remove = true
 }
 
 resource "docker_image" "node" {
-  name = "node:18-alpine"
+  name         = "node:18-alpine"
+  keep_locally = true
+  force_remove = true
 }
 
 resource "docker_image" "redis" {
-  name = "redis:alpine"
+  name         = "redis:alpine"
+  keep_locally = true
+  force_remove = true
 }
 
 # Web App Container (like ACI web container)
 resource "docker_container" "webapp" {
   name  = "terraform-webapp"
   image = docker_image.nginx.image_id
+
+  cpu_shares  = 256
+  memory      = 128 * 1024 * 1024
+  memory_swap = 256 * 1024 * 1024
 
   ports {
     internal = 80
@@ -57,12 +67,14 @@ resource "docker_container" "webapp" {
 
   restart = "unless-stopped"
 
+  working_dir = "/usr/share/nginx/html"
+
   healthcheck {
     test         = ["CMD", "curl", "-f", "http://localhost/"]
     interval     = "30s"
-    timeout      = "10s"
+    timeout      = "20s"
     retries      = 3
-    start_period = "10s"
+    start_period = "30s"
   }
 
   labels {
@@ -74,14 +86,30 @@ resource "docker_container" "webapp" {
     label = "component"
     value = "webapp"
   }
+
+  labels {
+    label = "managed-by"
+    value = "terraform"
+  }
 }
 
-# API Container
+# API Container - Use a simple HTTP server
 resource "docker_container" "api" {
   name  = "terraform-api"
-  image = docker_image.node.image_id
+  image = "python:3.9-alpine"
 
-  command = ["sh", "-c", "npm install -g http-server && echo '{\"status\":\"ok\",\"service\":\"api\"}' > /app/api && http-server /app -p 3000"]
+  command = [
+    "python",
+    "-m",
+    "http.server",
+    "3000",
+    "--directory",
+    "/app"
+  ]
+
+  cpu_shares  = 256
+  memory      = 64 * 1024 * 1024
+  memory_swap = 128 * 1024 * 1024
 
   ports {
     internal = 3000
@@ -94,14 +122,29 @@ resource "docker_container" "api" {
   }
 
   env = [
-    "NODE_ENV=production",
-    "REDIS_HOST=redis",
-    "REDIS_PORT=6379"
+    "PYTHONUNBUFFERED=1"
   ]
 
   restart = "unless-stopped"
 
   working_dir = "/app"
+
+  # Create app directory and add a simple JSON file
+  provisioner "local-exec" {
+    command = <<-EOT
+      ssh pi@${var.raspberry_pi_ip} "docker exec terraform-api mkdir -p /app" 2>/dev/null || true
+      ssh pi@${var.raspberry_pi_ip} "echo '{\"status\":\"ok\",\"service\":\"api\",\"timestamp\":\"$(date)\"}' > /tmp/api.json"
+      ssh pi@${var.raspberry_pi_ip} "docker cp /tmp/api.json terraform-api:/app/api.json"
+    EOT
+  }
+
+  healthcheck {
+    test         = ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3000/api.json"]
+    interval     = "30s"
+    timeout      = "20s"
+    retries      = 3
+    start_period = "30s"
+  }
 
   labels {
     label = "app"
@@ -112,19 +155,20 @@ resource "docker_container" "api" {
     label = "component"
     value = "api"
   }
-
-  depends_on = [docker_container.redis]
 }
 
-# Redis Container (backend service)
+# Redis Container - use minimal Alpine version
 resource "docker_container" "redis" {
   name  = "terraform-redis"
   image = docker_image.redis.image_id
 
-  # Only expose internally, not to host (like ACI private container)
+  cpu_shares  = 128
+  memory      = 64 * 1024 * 1024
+  memory_swap = 128 * 1024 * 1024
+
   ports {
     internal = 6379
-    external = var.expose_redis ? 6379 : null
+    external = var.expose_redis ? 32770 : 0 # 0 means not exposed
   }
 
   networks_advanced {
@@ -139,14 +183,14 @@ resource "docker_container" "redis" {
     container_path = "/data"
   }
 
-  command = ["redis-server", "--appendonly", "yes"]
+  command = ["redis-server", "--appendonly", "yes", "--save", "900 1"]
 
   healthcheck {
     test         = ["CMD", "redis-cli", "ping"]
     interval     = "30s"
-    timeout      = "10s"
+    timeout      = "20s"
     retries      = 3
-    start_period = "5s"
+    start_period = "30s"
   }
 
   labels {
@@ -157,32 +201,5 @@ resource "docker_container" "redis" {
   labels {
     label = "component"
     value = "redis"
-  }
-}
-
-# Utility container (runs once, like ACI init container)
-resource "docker_container" "init" {
-  name  = "terraform-init"
-  image = docker_image.redis.image_id
-
-  command = ["sh", "-c", "redis-cli -h redis SET init_timestamp '${timestamp()}' && echo 'Initialization complete'"]
-
-  networks_advanced {
-    name = docker_network.app_network.name
-  }
-
-  must_run = false
-  start    = true
-
-  depends_on = [docker_container.redis]
-
-  labels {
-    label = "app"
-    value = "terraform-practice"
-  }
-
-  labels {
-    label = "component"
-    value = "init"
   }
 }

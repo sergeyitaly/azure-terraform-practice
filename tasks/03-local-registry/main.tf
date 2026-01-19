@@ -106,6 +106,11 @@ resource "kubernetes_deployment" "registry" {
     namespace = kubernetes_namespace.registry.metadata[0].name
   }
 
+  timeouts {
+    create = "10m"
+    update = "10m"
+  }
+
   spec {
     replicas = 1
 
@@ -139,11 +144,11 @@ resource "kubernetes_deployment" "registry" {
           resources {
             limits = {
               cpu    = "200m"
-              memory = "256Mi"
+              memory = "128Mi"
             }
             requests = {
-              cpu    = "100m"
-              memory = "128Mi"
+              cpu    = "50m"
+              memory = "64Mi"
             }
           }
 
@@ -162,7 +167,7 @@ resource "kubernetes_deployment" "registry" {
               path = "/"
               port = 5000
             }
-            initial_delay_seconds = 10
+            initial_delay_seconds = 30
             period_seconds        = 10
           }
 
@@ -171,7 +176,7 @@ resource "kubernetes_deployment" "registry" {
               path = "/"
               port = 5000
             }
-            initial_delay_seconds = 5
+            initial_delay_seconds = 10
             period_seconds        = 5
           }
         }
@@ -268,7 +273,11 @@ resource "kubernetes_deployment" "registry_ui" {
           resources {
             limits = {
               cpu    = "100m"
-              memory = "128Mi"
+              memory = "64Mi"
+            }
+            requests = {
+              cpu    = "50m"
+              memory = "32Mi"
             }
           }
         }

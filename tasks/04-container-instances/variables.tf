@@ -7,7 +7,7 @@ variable "raspberry_pi_ip" {
 variable "webapp_port" {
   description = "External port for the web application"
   type        = number
-  default     = 8080
+  default     = 8082
 }
 
 variable "api_port" {

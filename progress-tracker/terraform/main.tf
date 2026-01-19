@@ -35,7 +35,6 @@ resource "kubernetes_cluster_role" "progress_tracker" {
     name = "progress-tracker-reader"
   }
 
-  # Read access to common resources
   rule {
     api_groups = [""]
     resources  = ["namespaces", "pods", "services", "configmaps", "secrets", "persistentvolumes", "persistentvolumeclaims"]
@@ -80,7 +79,7 @@ resource "kubernetes_cluster_role_binding" "progress_tracker" {
   }
 }
 
-# ConfigMap with CLI script
+# ConfigMap with CLI script (optional)
 resource "kubernetes_config_map" "cli_script" {
   metadata {
     name      = "cli-script"
@@ -92,7 +91,63 @@ resource "kubernetes_config_map" "cli_script" {
   }
 }
 
-# Deployment
+# ConfigMap for persistent task completions (survives terraform destroy of tasks)
+resource "kubernetes_config_map" "task_completions" {
+  metadata {
+    name      = "task-completions"
+    namespace = kubernetes_namespace.progress_tracker.metadata[0].name
+    labels = {
+      app     = "progress-tracker"
+      purpose = "persistent-completions"
+    }
+  }
+
+  data = {
+    completed = "[]"
+  }
+
+  # Ignore changes to data since the app updates this
+  lifecycle {
+    ignore_changes = [data]
+  }
+}
+
+# Role for managing task completions ConfigMap in progress-tracker namespace
+resource "kubernetes_role" "completion_manager" {
+  metadata {
+    name      = "completion-manager"
+    namespace = kubernetes_namespace.progress_tracker.metadata[0].name
+  }
+
+  rule {
+    api_groups     = [""]
+    resources      = ["configmaps"]
+    resource_names = ["task-completions"]
+    verbs          = ["get", "patch", "update", "delete", "create"]
+  }
+}
+
+# RoleBinding for completion manager
+resource "kubernetes_role_binding" "completion_manager" {
+  metadata {
+    name      = "completion-manager"
+    namespace = kubernetes_namespace.progress_tracker.metadata[0].name
+  }
+
+  role_ref {
+    api_group = "rbac.authorization.k8s.io"
+    kind      = "Role"
+    name      = kubernetes_role.completion_manager.metadata[0].name
+  }
+
+  subject {
+    kind      = "ServiceAccount"
+    name      = kubernetes_service_account.progress_tracker.metadata[0].name
+    namespace = kubernetes_namespace.progress_tracker.metadata[0].name
+  }
+}
+
+# Deployment with fixes
 resource "kubernetes_deployment" "progress_tracker" {
   metadata {
     name      = "progress-tracker"
@@ -100,6 +155,12 @@ resource "kubernetes_deployment" "progress_tracker" {
     labels = {
       app = "progress-tracker"
     }
+  }
+
+  # Pi4 4GB: Allow time for image import and startup
+  timeouts {
+    create = "10m"
+    update = "10m"
   }
 
   spec {
@@ -122,8 +183,9 @@ resource "kubernetes_deployment" "progress_tracker" {
         service_account_name = kubernetes_service_account.progress_tracker.metadata[0].name
 
         container {
-          name  = "tracker"
-          image = var.tracker_image
+          name              = "tracker"
+          image             = "terraform-progress:latest" # Use local image name
+          image_pull_policy = "IfNotPresent"              # Changed from "Never"
 
           port {
             container_port = 8080
@@ -134,22 +196,22 @@ resource "kubernetes_deployment" "progress_tracker" {
             value = "8080"
           }
 
+          env {
+            name  = "RASPBERRY_PI_IP"
+            value = var.raspberry_pi_ip
+          }
+
           resources {
             limits = {
               cpu    = "200m"
               memory = "256Mi"
             }
             requests = {
-              cpu    = "50m"
+              cpu    = "100m"
               memory = "128Mi"
             }
           }
 
-          # Mount Docker socket for Docker checks
-          volume_mount {
-            name       = "docker-socket"
-            mount_path = "/var/run/docker.sock"
-          }
 
           liveness_probe {
             http_get {
@@ -157,26 +219,37 @@ resource "kubernetes_deployment" "progress_tracker" {
               port = 8080
             }
             initial_delay_seconds = 30
-            period_seconds        = 30
+            period_seconds        = 20
+            timeout_seconds       = 5
+            failure_threshold     = 3
           }
-
           readiness_probe {
             http_get {
               path = "/api/health"
               port = 8080
             }
-            initial_delay_seconds = 10
+            initial_delay_seconds = 60 # Increased for Raspberry Pi
+            period_seconds        = 15
+            timeout_seconds       = 10 # Increased timeout
+            failure_threshold     = 10 # More retries
+          }
+
+          # Add startup probe for slower Raspberry Pi
+          startup_probe {
+            http_get {
+              path = "/api/health"
+              port = 8080
+            }
+            initial_delay_seconds = 30
             period_seconds        = 10
+            timeout_seconds       = 10
+            failure_threshold     = 15
           }
         }
 
-        # Docker socket for container checks
-        volume {
-          name = "docker-socket"
-          host_path {
-            path = "/var/run/docker.sock"
-            type = "Socket"
-          }
+        security_context {
+          run_as_user  = 1000
+          run_as_group = 1000
         }
       }
     }

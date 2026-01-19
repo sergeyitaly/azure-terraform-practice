@@ -3,18 +3,71 @@
 ## Objective
 Deploy a private Docker registry on your Raspberry Pi - similar to Azure Container Registry (ACR).
 
-## What You'll Learn
+## Learning Objectives
 - Running a container registry
 - Pushing and pulling images
 - Registry authentication
 - Kubernetes image pull secrets
+- Persistent Volume Claims for data storage
 
-## Local Equivalent to Azure
+## Azure Equivalent
 | Azure Service | Local Equivalent |
 |---------------|------------------|
 | Azure Container Registry (ACR) | Docker Registry v2 |
 | ACR authentication | Basic auth / htpasswd |
 | ACR webhooks | Registry notifications |
+
+---
+
+## Terraform Resources to Create
+
+| Resource Type | Name | Purpose |
+|---------------|------|---------|
+| `kubernetes_namespace` | `registry` | Isolated environment |
+| `kubernetes_persistent_volume` | `registry-pv` | Storage for images |
+| `kubernetes_persistent_volume_claim` | `registry-pvc` | Request storage |
+| `kubernetes_deployment` | `registry` | Docker Registry v2 |
+| `kubernetes_service` | `registry` (NodePort) | Expose registry API |
+
+### Resource Diagram
+```
+┌──────────────────────────────────────────────────────────────┐
+│ Namespace: registry                                           │
+│                                                               │
+│  ┌─────────────────────────────────────────────────────┐    │
+│  │ PersistentVolume: registry-pv                        │    │
+│  │ HostPath: /opt/k8s-storage/registry                  │    │
+│  └──────────────────────┬──────────────────────────────┘    │
+│                         │                                     │
+│  ┌──────────────────────▼──────────────────────────────┐    │
+│  │ PersistentVolumeClaim: registry-pvc                  │    │
+│  └──────────────────────┬──────────────────────────────┘    │
+│                         │                                     │
+│  ┌──────────────────────▼──────────────────────────────┐    │
+│  │ Deployment: registry                                 │    │
+│  │ Image: registry:2                                    │    │
+│  │ Volume: /var/lib/registry                            │    │
+│  └──────────────────────┬──────────────────────────────┘    │
+│                         │                                     │
+│  ┌──────────────────────▼──────────────────────────────┐    │
+│  │ Service: registry (NodePort: 30500)                  │    │
+│  └─────────────────────────────────────────────────────┘    │
+└──────────────────────────────────────────────────────────────┘
+                          │
+                          ▼
+                http://<PI_IP>:30500/v2/_catalog
+```
+
+---
+
+## Service Endpoints
+
+| Service | Port | URL | Expected Result |
+|---------|------|-----|-----------------|
+| Registry API | 30500 | `http://<PI_IP>:30500/v2/_catalog` | JSON list of repositories |
+| Registry UI | 30580 | `http://<PI_IP>:30580` | Web interface (optional) |
+
+---
 
 ## Instructions
 
@@ -34,14 +87,19 @@ Deploy a private Docker registry on your Raspberry Pi - similar to Azure Contain
    # Restart Docker after this change
    ```
 
+---
+
 ## Verification Steps
 
 ### From your laptop:
 ```bash
-export KUBECONFIG=/home/pi/.kube/config
+export KUBECONFIG=~/.kube/pi-config
 
 # Check registry pod
 kubectl get pods -n registry
+
+# Check PVC is bound
+kubectl get pvc -n registry
 
 # Check registry service
 kubectl get svc -n registry
@@ -78,17 +136,14 @@ sudo k3s kubectl logs -n registry -l app=registry
 sudo k3s kubectl exec -n registry deploy/registry -- du -sh /var/lib/registry
 ```
 
-### Deploy an app using your registry:
-```bash
-# Create a deployment using your pushed image
-kubectl run test-app --image=192.168.1.17:30500/my-alpine:v1 -- sleep 3600
-kubectl get pods
-```
+---
 
 ## Expected Output
-- Registry UI/API at `http://192.168.1.17:30500/v2/_catalog`
+- Registry API at `http://192.168.1.17:30500/v2/_catalog`
 - Ability to push/pull images
-- Images stored on Raspberry Pi
+- Images stored persistently on Raspberry Pi
+
+---
 
 ## Cleanup
 ```bash
@@ -97,6 +152,8 @@ terraform destroy
 # Remove test images from local Docker
 docker rmi 192.168.1.17:30500/my-alpine:v1
 ```
+
+---
 
 ## Challenge
 - Add basic authentication to the registry

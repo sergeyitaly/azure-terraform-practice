@@ -39,7 +39,7 @@ fi
 # Step 1: Build Docker Image
 #############################################
 echo ""
-echo -e "${GREEN}[1/4] Building Docker image...${NC}"
+echo -e "${GREEN}[1/5] Building Docker image...${NC}"
 
 cd "$APP_DIR"
 $DOCKER_CMD build -t terraform-progress:latest .
@@ -47,10 +47,22 @@ $DOCKER_CMD build -t terraform-progress:latest .
 echo -e "${GREEN}Docker image built successfully${NC}"
 
 #############################################
-# Step 2: Install CLI tool
+# Step 2: Import image into K3s containerd
 #############################################
 echo ""
-echo -e "${GREEN}[2/4] Installing CLI tool...${NC}"
+echo -e "${GREEN}[2/5] Importing image into K3s...${NC}"
+
+# K3s uses containerd, not Docker. We need to import the image.
+# Save Docker image and import to K3s
+$DOCKER_CMD save terraform-progress:latest | sudo k3s ctr images import -
+
+echo -e "${GREEN}Image imported into K3s${NC}"
+
+#############################################
+# Step 3: Install CLI tool
+#############################################
+echo ""
+echo -e "${GREEN}[3/5] Installing CLI tool...${NC}"
 
 # Make CLI script executable and copy to /usr/local/bin
 chmod +x "$APP_DIR/cli.py"
@@ -60,10 +72,10 @@ sudo chmod +x /usr/local/bin/terraform-progress
 echo -e "${GREEN}CLI tool installed: terraform-progress${NC}"
 
 #############################################
-# Step 3: Deploy with Terraform
+# Step 4: Deploy with Terraform
 #############################################
 echo ""
-echo -e "${GREEN}[3/4] Deploying with Terraform...${NC}"
+echo -e "${GREEN}[4/5] Deploying with Terraform...${NC}"
 
 cd "$TERRAFORM_DIR"
 
@@ -76,10 +88,10 @@ terraform apply -auto-approve
 echo -e "${GREEN}Terraform deployment complete${NC}"
 
 #############################################
-# Step 4: Verify deployment
+# Step 5: Verify deployment
 #############################################
 echo ""
-echo -e "${GREEN}[4/4] Verifying deployment...${NC}"
+echo -e "${GREEN}[5/5] Verifying deployment...${NC}"
 
 sleep 10  # Wait for pod to start
 

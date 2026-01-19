@@ -28,7 +28,7 @@ output "nginx_url" {
 
 output "verification_commands" {
   description = "Commands to verify configuration"
-  value = <<-EOT
+  value       = <<-EOT
     # Check env vars in pod:
     kubectl exec -n config-demo deploy/env-demo -- env | grep -E '^(APP_|DB_)'
 

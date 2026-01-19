@@ -2,6 +2,8 @@
 
 10 hands-on tasks to practice Terraform with your Raspberry Pi homelab.
 
+> **See [TASK_OBJECTIVES.md](./TASK_OBJECTIVES.md) for detailed objectives, resources to create, and expected results for each task.**
+
 ## Task Overview
 
 | # | Task | Azure Equivalent | Difficulty |
@@ -91,7 +93,7 @@ terraform destroy
 
 2. Ensure kubeconfig is set:
    ```bash
-   export KUBECONFIG=/home/pi/.kube/config
+   export KUBECONFIG=~/.kube/pi-config
    kubectl get nodes
    ```
 

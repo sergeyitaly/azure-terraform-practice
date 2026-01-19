@@ -32,6 +32,11 @@ resource "kubernetes_deployment" "nginx" {
     }
   }
 
+  timeouts {
+    create = "5m"
+    update = "5m"
+  }
+
   spec {
     replicas = var.replicas
 
@@ -60,12 +65,21 @@ resource "kubernetes_deployment" "nginx" {
           resources {
             limits = {
               cpu    = "100m"
-              memory = "128Mi"
-            }
-            requests = {
-              cpu    = "50m"
               memory = "64Mi"
             }
+            requests = {
+              cpu    = "25m"
+              memory = "32Mi"
+            }
+          }
+
+          readiness_probe {
+            http_get {
+              path = "/"
+              port = 80
+            }
+            initial_delay_seconds = 5
+            period_seconds        = 5
           }
 
           liveness_probe {
@@ -73,8 +87,8 @@ resource "kubernetes_deployment" "nginx" {
               path = "/"
               port = 80
             }
-            initial_delay_seconds = 10
-            period_seconds        = 5
+            initial_delay_seconds = 15
+            period_seconds        = 10
           }
         }
       }

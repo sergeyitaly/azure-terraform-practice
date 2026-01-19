@@ -106,6 +106,7 @@ resource "kubernetes_deployment" "prometheus" {
             container_port = 9090
           }
 
+          # Pi4 4GB: Prometheus needs substantial memory for metrics storage
           resources {
             limits = {
               cpu    = "500m"
@@ -126,6 +127,24 @@ resource "kubernetes_deployment" "prometheus" {
             name       = "data"
             mount_path = "/prometheus"
           }
+
+          readiness_probe {
+            http_get {
+              path = "/-/ready"
+              port = 9090
+            }
+            initial_delay_seconds = 30
+            period_seconds        = 10
+          }
+
+          liveness_probe {
+            http_get {
+              path = "/-/healthy"
+              port = 9090
+            }
+            initial_delay_seconds = 60
+            period_seconds        = 15
+          }
         }
 
         volume {
@@ -141,6 +160,11 @@ resource "kubernetes_deployment" "prometheus" {
         }
       }
     }
+  }
+
+  timeouts {
+    create = "10m"
+    update = "10m"
   }
 }
 
@@ -261,18 +285,36 @@ resource "kubernetes_deployment" "grafana" {
 
           resources {
             limits = {
-              cpu    = "200m"
-              memory = "256Mi"
+              cpu    = "500m"
+              memory = "512Mi"
             }
             requests = {
               cpu    = "100m"
-              memory = "128Mi"
+              memory = "256Mi"
             }
           }
 
           volume_mount {
             name       = "data"
             mount_path = "/var/lib/grafana"
+          }
+
+          readiness_probe {
+            http_get {
+              path = "/api/health"
+              port = 3000
+            }
+            initial_delay_seconds = 30
+            period_seconds        = 10
+          }
+
+          liveness_probe {
+            http_get {
+              path = "/api/health"
+              port = 3000
+            }
+            initial_delay_seconds = 60
+            period_seconds        = 15
           }
         }
 
@@ -282,6 +324,11 @@ resource "kubernetes_deployment" "grafana" {
         }
       }
     }
+  }
+
+  timeouts {
+    create = "10m"
+    update = "10m"
   }
 }
 

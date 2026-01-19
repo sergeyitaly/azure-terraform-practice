@@ -1,42 +1,24 @@
-output "vault_url" {
-  description = "URL to access Vault UI"
-  value       = "http://${var.raspberry_pi_ip}:${var.vault_node_port}"
+output "vault_ui_url" {
+  value = "http://192.168.1.17:30820/ui"
 }
 
-output "vault_token" {
-  description = "Vault root token (for dev mode)"
-  value       = random_password.vault_token.result
-  sensitive   = true
+output "vault_api_url" {
+  value = "http://192.168.1.17:30820"
 }
 
-output "vault_env_commands" {
-  description = "Commands to set up Vault environment"
-  value = <<-EOT
-    export VAULT_ADDR="http://${var.raspberry_pi_ip}:${var.vault_node_port}"
-    export VAULT_TOKEN="${random_password.vault_token.result}"
-  EOT
+output "vault_root_token" {
+  value     = random_password.vault_token.result
   sensitive = true
 }
 
-output "demo_secrets" {
-  description = "Demo secrets created"
-  value = <<-EOT
-    Demo secrets have been created at:
-    - secret/data/demo/credentials (username, password)
-    - secret/data/demo/api-config (api_key, environment)
-
-    Read them with:
-    curl -H "X-Vault-Token: $VAULT_TOKEN" $VAULT_ADDR/v1/secret/data/demo/credentials
-  EOT
-}
-
 output "verification_commands" {
-  description = "Commands to verify Vault"
   value = <<-EOT
-    # Check Vault health:
-    curl http://${var.raspberry_pi_ip}:${var.vault_node_port}/v1/sys/health
-
-    # List secrets (set VAULT_TOKEN first):
-    curl -H "X-Vault-Token: $VAULT_TOKEN" http://${var.raspberry_pi_ip}:${var.vault_node_port}/v1/secret/metadata?list=true
+  Verification Steps:
+  1. Check pod: kubectl get pods -n vault
+  2. Check service: kubectl get svc -n vault
+  3. Check PV: kubectl get pv
+  4. Check PVC: kubectl get pvc -n vault
+  5. Test Vault: curl http://192.168.1.17:30820/v1/sys/health
+  6. Login with token from: terraform output -raw vault_root_token
   EOT
 }

@@ -10,7 +10,7 @@ output "registry_ui_url" {
 
 output "docker_tag_example" {
   description = "Example command to tag and push an image"
-  value = <<-EOT
+  value       = <<-EOT
     # Tag an image for this registry:
     docker tag myimage:latest ${var.raspberry_pi_ip}:${var.registry_node_port}/myimage:v1
 
@@ -29,7 +29,7 @@ output "catalog_url" {
 
 output "insecure_registry_config" {
   description = "Docker daemon config needed for insecure registry"
-  value = <<-EOT
+  value       = <<-EOT
     Add to /etc/docker/daemon.json or Docker Desktop settings:
     {
       "insecure-registries": ["${var.raspberry_pi_ip}:${var.registry_node_port}"]

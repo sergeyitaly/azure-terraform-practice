@@ -15,7 +15,7 @@ Track your progress through the 10 Terraform practice tasks with a web dashboard
 ### Web Dashboard
 ```
 ╔══════════════════════════════════════════════════════════════════╗
-║         TERRAFORM LEARNING PROGRESS - RASPBERRY PI LAB          ║
+║         TERRAFORM LEARNING PROGRESS - RASPBERRY PI LAB           ║
 ╚══════════════════════════════════════════════════════════════════╝
 
                          30%

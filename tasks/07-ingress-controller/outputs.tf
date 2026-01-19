@@ -28,7 +28,7 @@ output "hosts_entry" {
 
 output "verification_commands" {
   description = "Commands to verify ingress"
-  value = <<-EOT
+  value       = <<-EOT
     # Test path-based routing:
     curl http://${var.raspberry_pi_ip}:${var.ingress_http_port}/
     curl http://${var.raspberry_pi_ip}:${var.ingress_http_port}/api/

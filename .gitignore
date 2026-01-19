@@ -1,1 +1,9 @@
 setup
+.terraform
+.terraform.lock.hcl
+.terraform.tfstate.lock.info
+terraform.tfstate
+terraform.tfstate.backup
+
+tasks/
+#tasks folder with solved all 10 tasks is in ignore to make this home lab more chalanging for you

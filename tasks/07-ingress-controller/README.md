@@ -1,108 +1,172 @@
 # Task 07: Ingress Controller
 
 ## Objective
-Deploy an Ingress Controller to route external traffic to multiple services using hostnames and paths.
+Deploy NGINX Ingress Controller for HTTP routing - similar to Azure Application Gateway.
 
-## What You'll Learn
+## Learning Objectives
 - Ingress resources and controllers
 - Path-based routing
 - Host-based routing
 - TLS termination basics
 - Load balancing concepts
 
-## Local Equivalent to Azure
+## Azure Equivalent
 | Azure Service | Local Equivalent |
 |---------------|------------------|
-| Azure Application Gateway | NGINX Ingress |
-| Azure Front Door | Traefik Ingress |
-| Azure Load Balancer | K3s ServiceLB |
+| Azure Application Gateway | NGINX Ingress Controller |
+| Azure Front Door | Ingress routing rules |
+| URL path routing | Path-based Ingress |
+| Multi-site hosting | Host-based Ingress |
+
+---
+
+## Terraform Resources to Create
+
+| Resource Type | Name | Purpose |
+|---------------|------|---------|
+| `kubernetes_namespace` | `ingress-nginx` | Controller namespace |
+| `kubernetes_namespace` | `ingress-demo` | Demo apps namespace |
+| `kubernetes_service_account` | `ingress-nginx` | Controller identity |
+| `kubernetes_cluster_role` | `ingress-nginx` | RBAC permissions |
+| `kubernetes_cluster_role_binding` | `ingress-nginx` | Bind role |
+| `kubernetes_config_map` | `ingress-nginx-controller` | Config |
+| `kubernetes_deployment` | `ingress-nginx-controller` | NGINX Ingress |
+| `kubernetes_service` | `ingress-nginx-controller` | Expose ingress |
+| `kubernetes_ingress_class` | `nginx` | Ingress class |
+| `kubernetes_deployment` | `app1`, `app2`, `api` | Demo apps |
+| `kubernetes_service` | `app1`, `app2`, `api` | App services |
+| `kubernetes_ingress_v1` | `path-based-ingress` | Path routing |
+| `kubernetes_ingress_v1` | `host-based-ingress` | Host routing |
+
+### Resource Diagram
+```
+                    External Traffic
+                          │
+                          ▼
+              http://<PI_IP>:30080
+                          │
+┌─────────────────────────▼───────────────────────────────────┐
+│ Ingress Controller (ingress-nginx namespace)                 │
+│  ┌─────────────────────────────────────────────────────┐   │
+│  │ Deployment: ingress-nginx-controller                 │   │
+│  │ Service: NodePort 30080 (HTTP), 30443 (HTTPS)       │   │
+│  └─────────────────────────────────────────────────────┘   │
+└─────────────────────────────────────────────────────────────┘
+                          │
+        ┌─────────────────┼─────────────────┐
+        │ /               │ /api            │ /app2
+        ▼                 ▼                 ▼
+┌─────────────────────────────────────────────────────────────┐
+│ Demo Apps (ingress-demo namespace)                           │
+│  ┌───────────┐    ┌───────────┐    ┌───────────┐           │
+│  │ app1      │    │ api       │    │ app2      │           │
+│  │ "App 1"   │    │ JSON API  │    │ "App 2"   │           │
+│  └───────────┘    └───────────┘    └───────────┘           │
+└─────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## Service Endpoints
+
+| Service | Port | URL | Expected Result |
+|---------|------|-----|-----------------|
+| Root path | 30080 | `http://<PI_IP>:30080/` | App1 HTML |
+| API path | 30080 | `http://<PI_IP>:30080/api` | JSON response |
+| App2 path | 30080 | `http://<PI_IP>:30080/app2` | App2 HTML |
+| HTTPS | 30443 | `https://<PI_IP>:30443/` | HTTPS (self-signed) |
+
+---
 
 ## Instructions
 
-1. Deploy the ingress setup:
+1. Deploy ingress controller and apps:
    ```bash
    terraform init
    terraform plan
    terraform apply
    ```
 
-2. Add hostnames to your `/etc/hosts` file (on laptop):
-   ```bash
-   echo "192.168.1.17 app1.local app2.local api.local" | sudo tee -a /etc/hosts
-   ```
+---
 
 ## Verification Steps
 
 ### From your laptop:
 ```bash
-export KUBECONFIG=/home/pi/.kube/config
+export KUBECONFIG=~/.kube/pi-config
 
-# Check Ingress Controller
+# Check ingress controller
 kubectl get pods -n ingress-nginx
 
-# Check Ingress resources
-kubectl get ingress -n ingress-demo
+# Check demo apps
+kubectl get pods -n ingress-demo
 
-# Check services
-kubectl get svc -n ingress-demo
+# Check ingress resources
+kubectl get ingress -n ingress-demo
 ```
 
-### Test path-based routing:
+### Test Path-based Routing:
 ```bash
 PI_IP="192.168.1.17"
 
-# Root path - App 1
-curl http://$PI_IP/
+# Root path → App1
+curl http://$PI_IP:30080/
+# Expected: <h1>App 1</h1>
 
-# /api path - API service
-curl http://$PI_IP/api/
+# /api path → API service
+curl http://$PI_IP:30080/api
+# Expected: {"service":"api","status":"ok"}
 
-# /app2 path - App 2
-curl http://$PI_IP/app2/
+# /app2 path → App2
+curl http://$PI_IP:30080/app2
+# Expected: <h1>App 2</h1>
 ```
 
-### Test host-based routing (requires /etc/hosts entry):
+### Test Host-based Routing:
 ```bash
-# Different apps based on hostname
-curl http://app1.local/
-curl http://app2.local/
-curl http://api.local/
+# Add to /etc/hosts:
+echo "192.168.1.17 app1.local app2.local api.local" | sudo tee -a /etc/hosts
+
+# Test
+curl -H "Host: app1.local" http://192.168.1.17:30080/
+curl -H "Host: app2.local" http://192.168.1.17:30080/
+curl -H "Host: api.local" http://192.168.1.17:30080/
 ```
 
-### SSH to Raspberry Pi to verify:
-```bash
-ssh pi@192.168.1.17
-
-# Check Ingress Controller logs
-sudo k3s kubectl logs -n ingress-nginx -l app.kubernetes.io/component=controller
-
-# Check Ingress configuration
-sudo k3s kubectl describe ingress -n ingress-demo
-
-# Check endpoints
-sudo k3s kubectl get endpoints -n ingress-demo
-
-# Check NGINX config inside controller
-sudo k3s kubectl exec -n ingress-nginx deploy/ingress-nginx-controller -- cat /etc/nginx/nginx.conf | grep -A5 "location"
-```
+---
 
 ## Expected Output
-- Path `/` routes to App1
-- Path `/api/` routes to API
-- Path `/app2/` routes to App2
-- Host `app1.local` routes to App1
-- Host `api.local` routes to API
+- All paths route to correct applications
+- Host-based routing works with proper headers
+
+---
+
+## Routing Summary
+
+### Path-based:
+| Path | Backend |
+|------|---------|
+| `/` | app1 |
+| `/api` | api |
+| `/app2` | app2 |
+
+### Host-based:
+| Host | Backend |
+|------|---------|
+| app1.local | app1 |
+| app2.local | app2 |
+| api.local | api |
+
+---
 
 ## Cleanup
 ```bash
 terraform destroy
-
-# Remove hosts entries
-sudo sed -i '' '/app1.local/d' /etc/hosts
 ```
 
+---
+
 ## Challenge
-- Add TLS with self-signed certificates
-- Implement rate limiting
-- Add custom headers
-- Configure sticky sessions
+- Add TLS termination with a self-signed certificate
+- Configure rate limiting
+- Implement canary deployments

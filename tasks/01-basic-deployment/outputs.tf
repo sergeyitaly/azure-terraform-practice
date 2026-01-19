@@ -15,7 +15,7 @@ output "service_url" {
 
 output "kubectl_commands" {
   description = "Useful kubectl commands"
-  value = <<-EOT
+  value       = <<-EOT
     # Check pods:
     kubectl get pods -n ${kubernetes_namespace.task01.metadata[0].name}
 

@@ -47,7 +47,7 @@ resource "kubernetes_cluster_role" "ingress_nginx" {
   rule {
     api_groups = [""]
     resources  = ["configmaps", "endpoints", "nodes", "pods", "secrets", "namespaces"]
-    verbs      = ["list", "watch"]
+    verbs      = ["get", "list", "watch"]
   }
 
   rule {
@@ -116,6 +116,11 @@ resource "kubernetes_deployment" "ingress_nginx_controller" {
     namespace = kubernetes_namespace.ingress_nginx.metadata[0].name
   }
 
+  timeouts {
+    create = "10m"
+    update = "10m"
+  }
+
   spec {
     replicas = 1
 
@@ -137,6 +142,12 @@ resource "kubernetes_deployment" "ingress_nginx_controller" {
       spec {
         service_account_name = kubernetes_service_account.ingress_nginx.metadata[0].name
 
+        # Required for ingress-nginx
+        security_context {
+          run_as_user = 101
+          fs_group    = 101
+        }
+
         container {
           name  = "controller"
           image = "registry.k8s.io/ingress-nginx/controller:v1.9.4"
@@ -147,7 +158,8 @@ resource "kubernetes_deployment" "ingress_nginx_controller" {
             "--publish-service=$(POD_NAMESPACE)/ingress-nginx-controller",
             "--election-id=ingress-controller-leader",
             "--controller-class=k8s.io/ingress-nginx",
-            "--ingress-class=nginx"
+            "--ingress-class=nginx",
+            "--watch-ingress-without-class=true"
           ]
 
           env {
@@ -168,6 +180,11 @@ resource "kubernetes_deployment" "ingress_nginx_controller" {
             }
           }
 
+          env {
+            name  = "LD_PRELOAD"
+            value = "/usr/local/lib/libmimalloc.so"
+          }
+
           port {
             name           = "http"
             container_port = 80
@@ -178,10 +195,15 @@ resource "kubernetes_deployment" "ingress_nginx_controller" {
             container_port = 443
           }
 
+          port {
+            name           = "healthz"
+            container_port = 10254
+          }
+
           resources {
             limits = {
               cpu    = "500m"
-              memory = "256Mi"
+              memory = "256Mi" # Increased - ingress-nginx needs at least 128Mi
             }
             requests = {
               cpu    = "100m"
@@ -194,8 +216,10 @@ resource "kubernetes_deployment" "ingress_nginx_controller" {
               path = "/healthz"
               port = 10254
             }
-            initial_delay_seconds = 10
+            initial_delay_seconds = 60 # Increased for Pi
             period_seconds        = 10
+            timeout_seconds       = 5
+            failure_threshold     = 3
           }
 
           readiness_probe {
@@ -203,8 +227,19 @@ resource "kubernetes_deployment" "ingress_nginx_controller" {
               path = "/healthz"
               port = 10254
             }
-            initial_delay_seconds = 10
+            initial_delay_seconds = 30 # Increased for Pi
             period_seconds        = 10
+            timeout_seconds       = 5
+            failure_threshold     = 3
+          }
+
+          security_context {
+            allow_privilege_escalation = true
+            capabilities {
+              add  = ["NET_BIND_SERVICE"]
+              drop = ["ALL"]
+            }
+            run_as_user = 101
           }
         }
       }
@@ -296,14 +331,14 @@ resource "kubernetes_deployment" "app1" {
           resources {
             limits = {
               cpu    = "50m"
-              memory = "64Mi"
+              memory = "32Mi"
             }
           }
         }
 
         init_container {
-          name  = "setup"
-          image = "busybox"
+          name    = "setup"
+          image   = "busybox"
           command = ["sh", "-c", "echo '<h1>App 1</h1><p>This is Application 1</p>' > /html/index.html"]
 
           volume_mount {
@@ -379,14 +414,14 @@ resource "kubernetes_deployment" "app2" {
           resources {
             limits = {
               cpu    = "50m"
-              memory = "64Mi"
+              memory = "32Mi"
             }
           }
         }
 
         init_container {
-          name  = "setup"
-          image = "busybox"
+          name    = "setup"
+          image   = "busybox"
           command = ["sh", "-c", "echo '<h1>App 2</h1><p>This is Application 2</p>' > /html/index.html"]
 
           volume_mount {
@@ -462,14 +497,14 @@ resource "kubernetes_deployment" "api" {
           resources {
             limits = {
               cpu    = "50m"
-              memory = "64Mi"
+              memory = "32Mi"
             }
           }
         }
 
         init_container {
-          name  = "setup"
-          image = "busybox"
+          name    = "setup"
+          image   = "busybox"
           command = ["sh", "-c", "echo '{\"service\":\"api\",\"status\":\"ok\",\"version\":\"1.0\"}' > /html/index.html"]
 
           volume_mount {

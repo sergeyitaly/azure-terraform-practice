@@ -12,26 +12,76 @@ terraform {
 }
 
 provider "kubernetes" {
-  config_path = var.kubeconfig_path
+  config_path = "~/.kube/pi-config"
 }
 
-# Generate root token for dev mode
+# Generate root token
 resource "random_password" "vault_token" {
-  length  = 32
+  length  = 24
   special = false
 }
 
-# Vault namespace
 resource "kubernetes_namespace" "vault" {
   metadata {
     name = "vault"
-    labels = {
-      task = "05"
+  }
+}
+
+resource "kubernetes_persistent_volume" "vault_pv" {
+  metadata {
+    name = "vault-pv"
+  }
+
+  spec {
+    storage_class_name = "manual"
+    capacity = {
+      storage = "1Gi"
+    }
+    access_modes                     = ["ReadWriteOnce"]
+    persistent_volume_reclaim_policy = "Retain"
+
+    persistent_volume_source {
+      host_path {
+        path = "/opt/vault-data"
+      }
+    }
+
+    node_affinity {
+      required {
+        node_selector_term {
+          match_expressions {
+            key      = "kubernetes.io/hostname"
+            operator = "In"
+            values   = ["pi"]
+          }
+        }
+      }
     }
   }
 }
 
-# Vault ConfigMap
+resource "kubernetes_persistent_volume_claim" "vault_pvc" {
+  metadata {
+    name      = "vault-pvc"
+    namespace = kubernetes_namespace.vault.metadata[0].name
+  }
+
+  spec {
+    storage_class_name = "manual"
+    access_modes       = ["ReadWriteOnce"]
+
+    resources {
+      requests = {
+        storage = "1Gi"
+      }
+    }
+
+    volume_name = kubernetes_persistent_volume.vault_pv.metadata[0].name
+  }
+
+  depends_on = [kubernetes_persistent_volume.vault_pv]
+}
+
 resource "kubernetes_config_map" "vault_config" {
   metadata {
     name      = "vault-config"
@@ -40,70 +90,19 @@ resource "kubernetes_config_map" "vault_config" {
 
   data = {
     "vault.hcl" = <<-EOT
-      ui = true
+    ui = true
 
-      listener "tcp" {
-        address     = "0.0.0.0:8200"
-        tls_disable = 1
-      }
+    # Dev mode handles the listener, so we only configure storage
+    # storage "file" is ignored in dev mode, but kept for reference
+    storage "file" {
+      path = "/vault/data"
+    }
 
-      storage "file" {
-        path = "/vault/data"
-      }
-
-      disable_mlock = true
-
-      api_addr = "http://0.0.0.0:8200"
+    disable_mlock = true
     EOT
   }
 }
 
-# Vault Persistent Volume
-resource "kubernetes_persistent_volume" "vault" {
-  metadata {
-    name = "vault-pv"
-  }
-
-  spec {
-    capacity = {
-      storage = "1Gi"
-    }
-
-    access_modes = ["ReadWriteOnce"]
-
-    persistent_volume_source {
-      host_path {
-        path = "/opt/vault-data"
-        type = "DirectoryOrCreate"
-      }
-    }
-
-    storage_class_name = "manual"
-  }
-}
-
-# Vault PVC
-resource "kubernetes_persistent_volume_claim" "vault" {
-  metadata {
-    name      = "vault-pvc"
-    namespace = kubernetes_namespace.vault.metadata[0].name
-  }
-
-  spec {
-    access_modes = ["ReadWriteOnce"]
-
-    resources {
-      requests = {
-        storage = "1Gi"
-      }
-    }
-
-    storage_class_name = "manual"
-    volume_name        = kubernetes_persistent_volume.vault.metadata[0].name
-  }
-}
-
-# Vault Service Account
 resource "kubernetes_service_account" "vault" {
   metadata {
     name      = "vault"
@@ -111,7 +110,6 @@ resource "kubernetes_service_account" "vault" {
   }
 }
 
-# Vault Deployment (Dev Mode for simplicity)
 resource "kubernetes_deployment" "vault" {
   metadata {
     name      = "vault"
@@ -127,6 +125,15 @@ resource "kubernetes_deployment" "vault" {
       }
     }
 
+    strategy {
+      type = "RollingUpdate"
+
+      rolling_update {
+        max_surge       = 1
+        max_unavailable = 0
+      }
+    }
+
     template {
       metadata {
         labels = {
@@ -135,27 +142,29 @@ resource "kubernetes_deployment" "vault" {
       }
 
       spec {
-        service_account_name = kubernetes_service_account.vault.metadata[0].name
-
-        security_context {
-          fs_group = 1000
-        }
+        service_account_name = "vault"
 
         container {
-          name  = "vault"
-          image = "hashicorp/vault:1.15"
+          name              = "vault"
+          image             = "hashicorp/vault:1.15.5"
+          image_pull_policy = "IfNotPresent"
 
-          # Dev mode for easy setup (not for production!)
+          # Development mode with config file
           args = [
             "server",
+            "-config=/vault/config/vault.hcl",
             "-dev",
-            "-dev-root-token-id=${random_password.vault_token.result}",
-            "-dev-listen-address=0.0.0.0:8200"
+            "-dev-root-token-id=${random_password.vault_token.result}"
           ]
 
           port {
             container_port = 8200
             name           = "http"
+          }
+
+          port {
+            container_port = 8201
+            name           = "cluster"
           }
 
           env {
@@ -168,65 +177,103 @@ resource "kubernetes_deployment" "vault" {
             value = "http://127.0.0.1:8200"
           }
 
+          env {
+            name  = "SKIP_SETCAP"
+            value = "true"
+          }
+
+          # Reasonable resources for Raspberry Pi
           resources {
             limits = {
               cpu    = "500m"
-              memory = "256Mi"
+              memory = "512Mi"
             }
             requests = {
               cpu    = "100m"
-              memory = "128Mi"
+              memory = "256Mi"
             }
           }
 
+          # Mount config
+          volume_mount {
+            name       = "config"
+            mount_path = "/vault/config"
+            read_only  = true
+          }
+
+          # Mount data volume
           volume_mount {
             name       = "data"
             mount_path = "/vault/data"
           }
 
-          volume_mount {
-            name       = "config"
-            mount_path = "/vault/config"
-          }
-
+          # Simple readiness probe
           readiness_probe {
             http_get {
-              path = "/v1/sys/health?standbyok=true"
+              path = "/v1/sys/health"
               port = 8200
             }
-            initial_delay_seconds = 5
-            period_seconds        = 5
+            initial_delay_seconds = 10
+            period_seconds        = 10
+            failure_threshold     = 5
+            timeout_seconds       = 5
           }
 
+          # Startup probe (Kubernetes 1.16+)
+          startup_probe {
+            http_get {
+              path = "/v1/sys/health"
+              port = 8200
+            }
+            failure_threshold = 30
+            period_seconds    = 10
+            timeout_seconds   = 5 # ADD THIS
+          }
+
+          # ADD LIVENESS PROBE
           liveness_probe {
             http_get {
-              path = "/v1/sys/health?standbyok=true"
+              path = "/v1/sys/health"
               port = 8200
             }
             initial_delay_seconds = 30
-            period_seconds        = 10
+            period_seconds        = 30
+            failure_threshold     = 3
+            timeout_seconds       = 5
           }
         }
 
-        volume {
-          name = "data"
-          persistent_volume_claim {
-            claim_name = kubernetes_persistent_volume_claim.vault.metadata[0].name
-          }
-        }
-
+        # Config volume
         volume {
           name = "config"
           config_map {
-            name = kubernetes_config_map.vault_config.metadata[0].name
+            name         = kubernetes_config_map.vault_config.metadata[0].name
+            default_mode = "0644"
+          }
+        }
+
+        # Data volume from PVC
+        volume {
+          name = "data"
+          persistent_volume_claim {
+            claim_name = kubernetes_persistent_volume_claim.vault_pvc.metadata[0].name
           }
         }
       }
     }
   }
+
+  timeouts {
+    create = "10m"
+    update = "10m"
+  }
+
+  depends_on = [kubernetes_persistent_volume_claim.vault_pvc]
 }
 
-# Vault Service
+
+
+# 7. Service (vault namespace) - NodePort: 30820 - ✓
 resource "kubernetes_service" "vault" {
   metadata {
     name      = "vault"
@@ -242,33 +289,9 @@ resource "kubernetes_service" "vault" {
       name        = "http"
       port        = 8200
       target_port = 8200
-      node_port   = var.vault_node_port
+      node_port   = 30820
     }
 
     type = "NodePort"
-  }
-}
-
-# Create a demo secret using local-exec
-resource "null_resource" "create_demo_secrets" {
-  depends_on = [kubernetes_deployment.vault]
-
-  provisioner "local-exec" {
-    command = <<-EOT
-      sleep 30  # Wait for Vault to be ready
-      export VAULT_ADDR="http://${var.raspberry_pi_ip}:${var.vault_node_port}"
-      export VAULT_TOKEN="${random_password.vault_token.result}"
-
-      # Create demo secrets
-      curl -s -H "X-Vault-Token: $VAULT_TOKEN" \
-        -X POST \
-        -d '{"data":{"username":"demo-user","password":"demo-password"}}' \
-        $VAULT_ADDR/v1/secret/data/demo/credentials || true
-
-      curl -s -H "X-Vault-Token: $VAULT_TOKEN" \
-        -X POST \
-        -d '{"data":{"api_key":"sk-demo-12345","environment":"development"}}' \
-        $VAULT_ADDR/v1/secret/data/demo/api-config || true
-    EOT
   }
 }

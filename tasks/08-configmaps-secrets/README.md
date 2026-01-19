@@ -3,111 +3,178 @@
 ## Objective
 Learn to manage application configuration and sensitive data using Kubernetes ConfigMaps and Secrets.
 
-## What You'll Learn
+## Learning Objectives
 - Creating ConfigMaps from literals and files
 - Creating Kubernetes Secrets
 - Mounting configs as environment variables
 - Mounting configs as files
 - Secret management best practices
 
-## Local Equivalent to Azure
+## Azure Equivalent
 | Azure Service | Local Equivalent |
 |---------------|------------------|
-| App Configuration | ConfigMaps |
-| Key Vault Secrets | Kubernetes Secrets |
-| Environment variables | Pod env vars |
+| Azure App Configuration | Kubernetes ConfigMaps |
+| Azure Key Vault secrets | Kubernetes Secrets |
+| Environment variables | ConfigMap/Secret as env |
+| Mounted config files | ConfigMap/Secret as volume |
+
+---
+
+## Terraform Resources to Create
+
+| Resource Type | Name | Purpose |
+|---------------|------|---------|
+| `kubernetes_namespace` | `config-demo` | Isolated environment |
+| `kubernetes_config_map` | `app-config` | Application settings |
+| `kubernetes_config_map` | `nginx-config` | Nginx configuration file |
+| `kubernetes_secret` | `db-credentials` | Database credentials |
+| `kubernetes_deployment` | `nginx-demo` | Nginx with custom config |
+| `kubernetes_deployment` | `env-demo` | App showing env vars |
+| `kubernetes_service` | `nginx-demo` (NodePort) | Expose nginx |
+
+### Resource Diagram
+```
+┌──────────────────────────────────────────────────────────────┐
+│ Namespace: config-demo                                        │
+│                                                               │
+│  ┌─────────────────────┐      ┌─────────────────────┐       │
+│  │ ConfigMap           │      │ Secret              │       │
+│  │ app-config          │      │ db-credentials      │       │
+│  │ (key-value pairs)   │      │ (base64 encoded)    │       │
+│  └──────────┬──────────┘      └──────────┬──────────┘       │
+│             │                             │                   │
+│             └──────────────┬──────────────┘                   │
+│                            │                                  │
+│             ┌──────────────▼──────────────┐                  │
+│             │ Deployment: nginx-demo       │                  │
+│             │                              │                  │
+│             │ ConfigMap → /etc/nginx/conf.d│                  │
+│             │ Secret → Environment vars    │                  │
+│             └──────────────┬───────────────┘                  │
+│                            │                                  │
+│             ┌──────────────▼──────────────┐                  │
+│             │ Service: nginx-demo          │                  │
+│             │ NodePort: 30880              │                  │
+│             └─────────────────────────────┘                  │
+└──────────────────────────────────────────────────────────────┘
+                             │
+                             ▼
+                 http://<PI_IP>:30880
+```
+
+---
+
+## Service Endpoints
+
+| Service | Port | URL | Expected Result |
+|---------|------|-----|-----------------|
+| Nginx Demo | 30880 | `http://<PI_IP>:30880/` | Custom nginx page |
+| Status Page | 30880 | `http://<PI_IP>:30880/status` | Nginx status |
+
+---
 
 ## Instructions
 
-1. Deploy the configuration examples:
+1. Deploy:
    ```bash
    terraform init
    terraform plan
    terraform apply
    ```
 
+---
+
 ## Verification Steps
 
 ### From your laptop:
 ```bash
-export KUBECONFIG=/home/pi/.kube/config
+export KUBECONFIG=~/.kube/pi-config
 
 # Check ConfigMaps
 kubectl get configmap -n config-demo
+kubectl describe configmap app-config -n config-demo
 
 # Check Secrets
-kubectl get secrets -n config-demo
+kubectl get secret -n config-demo
+kubectl describe secret db-credentials -n config-demo
 
-# View ConfigMap contents
-kubectl describe configmap app-config -n config-demo
-kubectl describe configmap nginx-config -n config-demo
-
-# View Secret (base64 encoded)
-kubectl get secret db-credentials -n config-demo -o yaml
+# Check pods
+kubectl get pods -n config-demo
 ```
 
-### Verify environment variables in pod:
+### Verify ConfigMap as environment variables:
 ```bash
-# Check env vars from ConfigMap
-kubectl exec -n config-demo deploy/env-demo -- env | grep APP_
-
-# Check env vars from Secret
-kubectl exec -n config-demo deploy/env-demo -- env | grep DB_
+# Check env vars in pod
+kubectl exec -n config-demo deploy/nginx-demo -- env | grep -E "APP_|DB_"
 ```
 
-### Verify mounted files:
+### Verify ConfigMap as mounted file:
 ```bash
-# Check ConfigMap mounted as file
-kubectl exec -n config-demo deploy/file-demo -- cat /config/app.properties
-
-# Check nginx custom config
+# Check mounted config
 kubectl exec -n config-demo deploy/nginx-demo -- cat /etc/nginx/conf.d/custom.conf
-
-# Check Secret mounted as file
-kubectl exec -n config-demo deploy/file-demo -- ls -la /secrets/
-kubectl exec -n config-demo deploy/file-demo -- cat /secrets/db-password
 ```
 
-### SSH to Raspberry Pi to verify:
+### Access the service:
 ```bash
-ssh pi@192.168.1.17
-
-# List all ConfigMaps
-sudo k3s kubectl get configmap -n config-demo -o wide
-
-# Decode a secret
-sudo k3s kubectl get secret db-credentials -n config-demo -o jsonpath='{.data.password}' | base64 -d
-
-# Check pod logs to see config in action
-sudo k3s kubectl logs -n config-demo deploy/env-demo
-
-# Describe pod to see volume mounts
-sudo k3s kubectl describe pod -n config-demo -l app=file-demo
-```
-
-### Test the nginx configuration:
-```bash
-# Access the configured nginx
+# Test nginx with custom config
 curl http://192.168.1.17:30880/
 
-# Check nginx status page
+# Test status endpoint (if configured)
 curl http://192.168.1.17:30880/status
 ```
 
+### Decode a secret:
+```bash
+# Secrets are base64 encoded
+kubectl get secret db-credentials -n config-demo -o jsonpath='{.data.password}' | base64 -d
+```
+
+---
+
 ## Expected Output
-- ConfigMaps with application settings
-- Secrets with database credentials
-- Pods using configs as env vars
-- Pods using configs as mounted files
-- Custom nginx configuration working
+- Nginx serves custom content from ConfigMap
+- Environment variables populated from ConfigMap and Secret
+- Secrets properly encoded and mounted
+
+---
+
+## ConfigMap Usage Patterns
+
+### As environment variables:
+```hcl
+env_from {
+  config_map_ref {
+    name = kubernetes_config_map.app_config.metadata[0].name
+  }
+}
+```
+
+### As volume mount:
+```hcl
+volume_mount {
+  name       = "config"
+  mount_path = "/etc/nginx/conf.d"
+}
+
+volume {
+  name = "config"
+  config_map {
+    name = kubernetes_config_map.nginx_config.metadata[0].name
+  }
+}
+```
+
+---
 
 ## Cleanup
 ```bash
 terraform destroy
 ```
 
+---
+
 ## Challenge
-- Create a ConfigMap from a file on your laptop
+- Create a ConfigMap from a file
+- Use subPath to mount a single file
 - Implement config hot-reloading
-- Use sealed-secrets for better security
-- Create configs for different environments (dev/prod)
+- Create encrypted secrets with Sealed Secrets

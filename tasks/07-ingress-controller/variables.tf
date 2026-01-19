@@ -1,7 +1,7 @@
 variable "kubeconfig_path" {
   description = "Path to kubeconfig file"
   type        = string
-  default     = "/home/pi/.kube/config"
+  default     = "~/.kube/pi-config"
 }
 
 variable "raspberry_pi_ip" {
@@ -13,7 +13,7 @@ variable "raspberry_pi_ip" {
 variable "ingress_http_port" {
   description = "NodePort for Ingress HTTP"
   type        = number
-  default     = 30080
+  default     = 30082
 }
 
 variable "ingress_https_port" {

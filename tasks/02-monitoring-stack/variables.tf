@@ -1,7 +1,7 @@
 variable "kubeconfig_path" {
   description = "Path to kubeconfig file"
   type        = string
-  default     = "/home/pi/.kube/config"
+  default     = "~/.kube/pi-config"
 }
 
 variable "raspberry_pi_ip" {

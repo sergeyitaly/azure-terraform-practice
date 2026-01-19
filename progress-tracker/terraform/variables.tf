@@ -19,5 +19,5 @@ variable "tracker_port" {
 variable "tracker_image" {
   description = "Docker image for the progress tracker"
   type        = string
-  default     = "terraform-progress:latest"
+  default     = "docker.io/library/terraform-progress:latest"
 }

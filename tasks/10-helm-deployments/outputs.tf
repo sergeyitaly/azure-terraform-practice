@@ -1,76 +1,53 @@
-output "wordpress_url" {
-  description = "URL to access WordPress"
-  value       = "http://${var.raspberry_pi_ip}:${var.wordpress_port}"
-}
-
-output "wordpress_admin_url" {
-  description = "URL to access WordPress admin"
-  value       = "http://${var.raspberry_pi_ip}:${var.wordpress_port}/wp-admin"
-}
-
-output "wordpress_credentials" {
-  description = "WordPress admin credentials"
-  value = {
-    username = var.wordpress_user
-    password = random_password.wordpress_password.result
-  }
-  sensitive = true
-}
-
-output "mariadb_root_password" {
-  description = "MariaDB root password"
-  value       = random_password.mariadb_password.result
-  sensitive   = true
-}
-
-output "phpmyadmin_url" {
-  description = "URL to access phpMyAdmin"
-  value       = var.deploy_phpmyadmin ? "http://${var.raspberry_pi_ip}:${var.phpmyadmin_port}" : "Not deployed"
+output "nginx_url" {
+  description = "URL to access Nginx"
+  value       = "http://192.168.1.17:30888"
 }
 
 output "redis_connection" {
   description = "Redis connection details"
   value = {
-    host     = "${var.raspberry_pi_ip}"
-    port     = var.redis_port
+    host     = "192.168.1.17"
+    port     = 30637
     password = random_password.redis_password.result
   }
-  sensitive = true
+  sensitive = true # Це чутливі дані
 }
 
-output "nginx_url" {
-  description = "URL to access Nginx"
-  value       = "http://${var.raspberry_pi_ip}:${var.nginx_port}"
-}
-
-output "helm_releases" {
-  description = "Helm releases deployed"
+output "namespaces_created" {
+  description = "Namespaces created in this task"
   value = [
-    "wordpress (namespace: wordpress)",
-    "redis (namespace: redis)",
-    "nginx (namespace: helm-demo)",
-    var.deploy_phpmyadmin ? "phpmyadmin (namespace: wordpress)" : null
+    kubernetes_namespace.k8s_demo.metadata[0].name,
+    kubernetes_namespace.simple_apps.metadata[0].name
   ]
 }
 
 output "verification_commands" {
-  description = "Commands to verify Helm deployments"
-  value = <<-EOT
-    # List Helm releases:
-    helm list -A
+  description = "Commands to verify the deployment"
+  value       = <<-EOT
+    # Check all resources in Task 10 namespaces:
+    kubectl get all -n simple-apps-10
+    kubectl get all -n k8s-demo-10
 
-    # Check WordPress:
-    helm status wordpress -n wordpress
-    curl http://${var.raspberry_pi_ip}:${var.wordpress_port}
+    # Test Nginx:
+    curl http://192.168.1.17:30888
 
-    # Check Redis:
-    helm status redis -n redis
-    kubectl exec -n redis -it svc/redis-master -- redis-cli -a <password> PING
+    # Test Redis:
+    kubectl exec -n simple-apps-10 deployment/redis -- redis-cli PING
 
-    # Get WordPress password:
-    kubectl get secret wordpress -n wordpress -o jsonpath="{.data.wordpress-password}" | base64 -d
+    # View deployment info:
+    kubectl get configmap deployment-info -n k8s-demo-10 -o jsonpath='{.data.task-10-info\.txt}'
 
-    # Get Redis password:
-    kubectl get secret redis -n redis -o jsonpath="{.data.redis-password}" | base64 -d
+    # Check RBAC:
+    kubectl auth can-i get pods --as=system:serviceaccount:k8s-demo-10:demo-service-account -n k8s-demo-10
   EOT
+
+  # Видаліть посилання на пароль Redis з команд
+  # sensitive = false # не потрібно, оскільки пароль більше не в команді
+}
+
+# Додайте окремий чутливий вивід для пароля
+output "redis_password" {
+  description = "Redis password (sensitive)"
+  value       = random_password.redis_password.result
+  sensitive   = true
 }

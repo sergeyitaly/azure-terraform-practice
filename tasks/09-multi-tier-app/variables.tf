@@ -1,7 +1,7 @@
 variable "kubeconfig_path" {
   description = "Path to kubeconfig file"
   type        = string
-  default     = "/home/pi/.kube/config"
+  default     = "~/.kube/pi-config"
 }
 
 variable "raspberry_pi_ip" {
@@ -31,7 +31,7 @@ variable "frontend_replicas" {
 variable "backend_replicas" {
   description = "Number of backend replicas"
   type        = number
-  default     = 2
+  default     = 1 # Reduced from 2 - npm install is slow on Pi
 }
 
 variable "frontend_port" {

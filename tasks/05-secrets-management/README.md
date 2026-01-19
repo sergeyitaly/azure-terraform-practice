@@ -1,21 +1,76 @@
-# Task 05: Secrets Management (like Azure Key Vault)
+# Task 05: Secrets Management (HashiCorp Vault)
 
 ## Objective
-Deploy HashiCorp Vault on your Raspberry Pi for secrets management - similar to Azure Key Vault.
+Deploy HashiCorp Vault for secrets management - similar to Azure Key Vault.
 
-## What You'll Learn
+## Learning Objectives
 - Deploying HashiCorp Vault
 - Managing secrets with Terraform
 - Secret injection into applications
 - Vault authentication methods
+- Persistent storage for secrets
 
-## Local Equivalent to Azure
+## Azure Equivalent
 | Azure Service | Local Equivalent |
 |---------------|------------------|
 | Azure Key Vault | HashiCorp Vault |
-| Key Vault secrets | Vault KV secrets |
-| Key Vault certificates | Vault PKI |
-| Managed Identity | Vault AppRole |
+| Key Vault secrets | Vault KV engine |
+| Managed identities | Vault auth methods |
+
+---
+
+## Terraform Resources to Create
+
+| Resource Type | Name | Purpose |
+|---------------|------|---------|
+| `kubernetes_namespace` | `vault` | Isolated environment |
+| `kubernetes_persistent_volume` | `vault-pv` | Persistent storage |
+| `kubernetes_persistent_volume_claim` | `vault-pvc` | Storage request |
+| `kubernetes_config_map` | `vault-config` | Vault configuration |
+| `kubernetes_service_account` | `vault` | Pod identity |
+| `kubernetes_deployment` | `vault` | Vault server |
+| `kubernetes_service` | `vault` (NodePort) | Expose Vault UI |
+
+### Resource Diagram
+```
+┌──────────────────────────────────────────────────────────────┐
+│ Namespace: vault                                              │
+│                                                               │
+│  ┌─────────────────────┐      ┌─────────────────────┐       │
+│  │ PersistentVolume    │      │ ConfigMap           │       │
+│  │ vault-pv            │      │ vault-config        │       │
+│  │ /opt/vault-data     │      │ (vault.hcl)         │       │
+│  └──────────┬──────────┘      └──────────┬──────────┘       │
+│             │                             │                   │
+│  ┌──────────▼──────────┐                 │                   │
+│  │ PVC: vault-pvc      │                 │                   │
+│  └──────────┬──────────┘                 │                   │
+│             │                             │                   │
+│  ┌──────────▼─────────────────────────────▼──────────┐      │
+│  │ Deployment: vault                                  │      │
+│  │ Image: hashicorp/vault:1.15                       │      │
+│  │ Mode: Dev (for learning)                          │      │
+│  └──────────────────────┬────────────────────────────┘      │
+│                         │                                     │
+│  ┌──────────────────────▼──────────────────────────────┐    │
+│  │ Service: vault (NodePort: 30820)                    │    │
+│  └─────────────────────────────────────────────────────┘    │
+└──────────────────────────────────────────────────────────────┘
+                          │
+                          ▼
+                http://<PI_IP>:30820/ui
+```
+
+---
+
+## Service Endpoints
+
+| Service | Port | URL | Expected Result |
+|---------|------|-----|-----------------|
+| Vault UI | 30820 | `http://<PI_IP>:30820` | Vault login page |
+| Vault API | 30820 | `http://<PI_IP>:30820/v1/sys/health` | Health JSON |
+
+---
 
 ## Instructions
 
@@ -26,97 +81,95 @@ Deploy HashiCorp Vault on your Raspberry Pi for secrets management - similar to 
    terraform apply
    ```
 
-2. Note the root token from output (for dev mode)
+2. Note the root token from output:
+   ```bash
+   terraform output vault_root_token
+   ```
+
+---
 
 ## Verification Steps
 
 ### From your laptop:
 ```bash
-export KUBECONFIG=/home/pi/.kube/config
+export KUBECONFIG=~/.kube/pi-config
 
 # Check Vault pod
 kubectl get pods -n vault
 
 # Check Vault service
 kubectl get svc -n vault
+
+# Check PVC
+kubectl get pvc -n vault
 ```
 
 ### Access Vault UI:
 ```bash
-# Open in browser
-open http://192.168.1.17:30820
+PI_IP="192.168.1.17"
 
-# Login with root token from terraform output
+# Open Vault UI
+open http://$PI_IP:30820
+
+# Check Vault health
+curl http://$PI_IP:30820/v1/sys/health
 ```
 
-### Using Vault CLI:
+### Use Vault CLI (from laptop):
 ```bash
 # Set Vault address
 export VAULT_ADDR="http://192.168.1.17:30820"
-export VAULT_TOKEN="<root-token-from-output>"
+export VAULT_TOKEN="<root-token-from-terraform-output>"
 
-# Check Vault status
-curl -s $VAULT_ADDR/v1/sys/health | jq
+# Check status
+vault status
 
-# List secret engines
-curl -s -H "X-Vault-Token: $VAULT_TOKEN" $VAULT_ADDR/v1/sys/mounts | jq
+# List secrets engines
+vault secrets list
 
 # Write a secret
-curl -s -H "X-Vault-Token: $VAULT_TOKEN" \
-  -X POST \
-  -d '{"data":{"username":"admin","password":"secret123"}}' \
-  $VAULT_ADDR/v1/secret/data/myapp/config
+vault kv put secret/myapp/config username="admin" password="secret123"
 
-# Read the secret
-curl -s -H "X-Vault-Token: $VAULT_TOKEN" \
-  $VAULT_ADDR/v1/secret/data/myapp/config | jq '.data.data'
+# Read a secret
+vault kv get secret/myapp/config
 ```
 
 ### SSH to Raspberry Pi to verify:
 ```bash
 ssh pi@192.168.1.17
 
-# Check Vault logs
+# Check Vault pod logs
 sudo k3s kubectl logs -n vault -l app=vault
 
-# Check Vault is initialized
-sudo k3s kubectl exec -n vault deploy/vault -- vault status
-
-# List secrets (if vault CLI is available in container)
-sudo k3s kubectl exec -n vault deploy/vault -- vault kv list secret/
-
-# Check Vault storage
-sudo k3s kubectl exec -n vault deploy/vault -- ls -la /vault/data
+# Check stored data
+sudo ls -la /opt/vault-data/
 ```
+
+---
 
 ## Expected Output
-- Vault UI at `http://192.168.1.17:30820`
-- Ability to store and retrieve secrets
-- Root token for authentication
+- Vault UI accessible at `http://192.168.1.17:30820`
+- Can login with root token
+- Can store and retrieve secrets
 
-## Using Secrets in Applications
-
-### Create a secret for an app:
-```bash
-curl -s -H "X-Vault-Token: $VAULT_TOKEN" \
-  -X POST \
-  -d '{"data":{"DB_HOST":"postgres","DB_USER":"app","DB_PASS":"secretpass"}}' \
-  $VAULT_ADDR/v1/secret/data/database/credentials
-```
-
-### Read in your application:
-```bash
-curl -s -H "X-Vault-Token: $VAULT_TOKEN" \
-  $VAULT_ADDR/v1/secret/data/database/credentials | jq -r '.data.data'
-```
+---
 
 ## Cleanup
 ```bash
 terraform destroy
 ```
 
+---
+# Remove the tainted deployment from Terraform state
+terraform state rm kubernetes_deployment.vault
+
+# Now destroy any existing Vault deployment in Kubernetes
+kubectl delete deployment vault -n vault 2>/dev/null || true
+
+# Also delete any stuck pods
+kubectl delete pod -l app=vault -n vault --force --grace-period=0 2>/dev/null || true
+
 ## Challenge
-- Enable AppRole authentication
-- Create policies to restrict access
-- Set up secret rotation
-- Integrate Vault with Kubernetes service accounts
+- Enable additional auth methods (AppRole, Kubernetes)
+- Set up a PKI secrets engine
+- Create policies for different access levels

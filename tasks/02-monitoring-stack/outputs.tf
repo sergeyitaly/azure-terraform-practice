@@ -16,7 +16,7 @@ output "grafana_credentials" {
 
 output "verification_commands" {
   description = "Commands to verify the deployment"
-  value = <<-EOT
+  value       = <<-EOT
     # Check pods:
     kubectl get pods -n monitoring
 

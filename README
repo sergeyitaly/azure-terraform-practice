@@ -1,5 +1,31 @@
 # Terraform Practice Lab with Raspberry Pi
 
++------+---------------------+------------------------------------------------------------+--------------------------------------------------------------------------+
+| ID   | Task Name           | What You're Learning                                       | Azure Equivalent & Transferable Skill                                    |
++------+---------------------+------------------------------------------------------------+--------------------------------------------------------------------------+
+| 01   | Basic Deployment    | Provider config, deployments, services. Terraform workflow | Azure Kubernetes Service (AKS). Same Kubernetes deployment/service models |
+|      |                     | (init, plan, apply).                                       | used to manage workloads.                                                 |
++------+---------------------+------------------------------------------------------------+--------------------------------------------------------------------------+
+| 02   | Monitoring Stack    | Complex app deployments, ConfigMaps, persistent storage.  | Azure Monitor (Container Insights, Log Analytics). Monitoring skills.     |
++------+---------------------+------------------------------------------------------------+--------------------------------------------------------------------------+
+| 03   | Local Registry      | Private image registry, storage, image pull secrets.       | Azure Container Registry (ACR). Same private registry auth pattern.       |
++------+---------------------+------------------------------------------------------------+--------------------------------------------------------------------------+
+| 04   | Container Instances | Docker provider, container lifecycle, networking.          | Azure Container Instances (ACI). Serverless container equivalent.         |
++------+---------------------+------------------------------------------------------------+--------------------------------------------------------------------------+
+| 05   | Secrets Management  | Secure secret storage, injection into pods.                | Azure Key Vault. Same vault-to-app secret pattern (CSI driver available). |
++------+---------------------+------------------------------------------------------------+--------------------------------------------------------------------------+
+| 06   | Persistent Storage  | PVs, PVCs, StorageClasses, stateful workloads.             | Azure Disks & Azure Files. Same PVCs; only StorageClass changes.          |
++------+---------------------+------------------------------------------------------------+--------------------------------------------------------------------------+
+| 07   | Ingress Controller  | HTTP routing, TLS, load balancing, Ingress resources.      | Azure App Gateway or NGINX Ingress on AKS. Same Ingress spec.              |
++------+---------------------+------------------------------------------------------------+--------------------------------------------------------------------------+
+| 08   | Config & Secrets    | Config separation, env vars, mounted configs.              | Azure App Configuration & Key Vault. Same K8s ConfigMap/Secret usage.     |
++------+---------------------+------------------------------------------------------------+--------------------------------------------------------------------------+
+| 09   | Multi-tier App      | Microservices, service communication, dependencies.        | Standard AKS architecture: Frontend, Backend, DB, Cache.                 |
++------+---------------------+------------------------------------------------------------+--------------------------------------------------------------------------+
+| 10   | Helm Deployments    | Package management, reusable charts, customization.       | Helm on AKS. Same helm_release resource and deployment model.             |
++------+---------------------+------------------------------------------------------------+--------------------------------------------------------------------------+
+
+'''
 A complete hands-on learning environment to master Terraform using your laptop and Raspberry Pi - no cloud costs required.
 
 ```
@@ -94,6 +120,9 @@ cd /path/to/TERRAFORM_PRACTICE
 
 # Copy the setup script
 scp scripts/setup-pi.sh pi@192.168.1.17:~/
+
+#Copy kubctl config from a Raspberry to your Laptop
+scp pi@192.168.1.17:/home/pi/.kube/config ~/.kube/pi-config
 ```
 
 ### 1.2 Run Setup Script on Pi
@@ -353,7 +382,7 @@ http://192.168.1.17:30999
 | 01 | Basic Deployment | 30001 | K8s deployments, services |
 | 02 | Monitoring | 30090, 30030 | Prometheus, Grafana |
 | 03 | Docker Registry | 30500 | Private registry (like ACR) |
-| 04 | Container Instances | 8080, 8081 | Docker provider (like ACI) |
+| 04 | Container Instances | 8082, 8081 | Docker provider (like ACI) |
 | 05 | Secrets Management | 30820 | Vault (like Key Vault) |
 | 06 | Storage | 30543, 30900 | PVs, PostgreSQL, MinIO |
 | 07 | Ingress | 30080 | NGINX Ingress, routing |
@@ -363,7 +392,35 @@ http://192.168.1.17:30999
 
 ---
 
+  Each task card now displays clickable links to the deployed services:
+  ┌──────┬─────────────────────────────────────────┐
+  │ Task │                Services                 │
+  ├──────┼─────────────────────────────────────────┤
+  │ 01   │ Nginx :30001                            │
+  ├──────┼─────────────────────────────────────────┤
+  │ 02   │ Prometheus :30090, Grafana :30030       │
+  ├──────┼─────────────────────────────────────────┤
+  │ 03   │ Registry API :30500, Registry UI :30580 │
+  ├──────┼─────────────────────────────────────────┤
+  │ 04   │ Web App :8082, API :8081, Redis (tcp)   │
+  ├──────┼─────────────────────────────────────────┤
+  │ 05   │ Vault UI :30820                         │
+  ├──────┼─────────────────────────────────────────┤
+  │ 06   │ MinIO Console :30900, PostgreSQL (tcp)  │
+  ├──────┼─────────────────────────────────────────┤
+  │ 07   │ Ingress /, /api/, /app2/ on :30080      │
+  ├──────┼─────────────────────────────────────────┤
+  │ 08   │ Nginx Demo :30880, Status page          │
+  ├──────┼─────────────────────────────────────────┤
+  │ 09   │ Frontend :30800, Backend API :30801     │
+  ├──────┼─────────────────────────────────────────┤
+  │ 10   │ WordPress :30882, phpMyAdmin :30881     │
+  └──────┴─────────────────────────────────────────┘
+
 ## Useful Commands
+
+## List of created nodes and consumed resources
+sudo k3s kubectl describe node $(sudo k3s kubectl get nodes -o name | cut -d'/' -f2)
 
 ### Terraform
 ```bash
@@ -374,6 +431,10 @@ terraform destroy   # Remove all resources
 terraform fmt       # Format code
 terraform validate  # Validate configuration
 ```
+terraform destroy -auto-approve -lock=false
+rm -rf .terraform
+terraform init
+terraform apply -auto-approve
 
 ### Kubernetes (kubectl)
 ```bash
@@ -514,12 +575,12 @@ TERRAFORM_PRACTICE/
 │                     QUICK REFERENCE                             │
 ├─────────────────────────────────────────────────────────────────┤
 │ SETUP                                                           │
-│   Pi:     ./scripts/setup-pi.sh                       │
+│   Pi:     ./scripts/setup-pi.sh                                 │
 │   Laptop: ./scripts/setup-laptop.sh                             │
 │                                                                 │
 │ PROGRESS                                                        │
 │   CLI:    ssh pi@<ip> "terraform-progress"                      │
-│   Web:    http://192.168.1.17:30999                        │
+│   Web:    http://192.168.1.17:30999                             │
 │                                                                 │
 │ WORKFLOW                                                        │
 │   1. cd tasks/<task-folder>                                     │
@@ -552,6 +613,10 @@ TERRAFORM_PRACTICE/
 
 ---
 
+
+I have already completed this home lab and got a sertificate.
+So, when you complete all 10 tasks, you will also be able to generate and download yours certifacte as well.
+
 ## Support
 
 - **Terraform Docs**: https://www.terraform.io/docs
@@ -559,3 +624,5 @@ TERRAFORM_PRACTICE/
 - **K3s Docs**: https://docs.k3s.io
 
 Happy Learning! 🚀
+
+

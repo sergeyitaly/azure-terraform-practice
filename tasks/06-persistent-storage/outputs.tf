@@ -44,7 +44,7 @@ output "minio_credentials" {
 
 output "verification_commands" {
   description = "Commands to verify storage"
-  value = <<-EOT
+  value       = <<-EOT
     # Check PersistentVolumes:
     kubectl get pv
 
@@ -57,5 +57,5 @@ output "verification_commands" {
     # Connect to PostgreSQL:
     psql postgresql://admin:${var.postgres_password}@${var.raspberry_pi_ip}:${var.postgres_node_port}/demo
   EOT
-  sensitive = true
+  sensitive   = true
 }

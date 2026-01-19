@@ -1,37 +1,100 @@
 # Task 06: Persistent Storage
 
 ## Objective
-Learn Kubernetes persistent storage concepts by deploying applications with PersistentVolumes and PersistentVolumeClaims.
+Learn Kubernetes storage concepts with PostgreSQL and MinIO (S3-compatible storage).
 
-## What You'll Learn
+## Learning Objectives
 - PersistentVolumes (PV) and PersistentVolumeClaims (PVC)
 - Storage classes
-- Volume access modes
+- Volume access modes (ReadWriteOnce, ReadWriteMany)
 - StatefulSets for stateful applications
 - Data persistence across pod restarts
 
-## Local Equivalent to Azure
+## Azure Equivalent
 | Azure Service | Local Equivalent |
 |---------------|------------------|
-| Azure Disk | HostPath PV |
-| Azure Files | Local/NFS storage |
+| Azure Managed Disks | PersistentVolumes |
+| Azure Files | PVC with ReadWriteMany |
 | Azure Blob Storage | MinIO |
-| Storage Account | Local filesystem |
+| Azure Database for PostgreSQL | PostgreSQL on K8s |
+
+---
+
+## Terraform Resources to Create
+
+| Resource Type | Name | Purpose |
+|---------------|------|---------|
+| `kubernetes_namespace` | `storage-demo` | Isolated environment |
+| `kubernetes_persistent_volume` | `shared-pv` | Shared storage |
+| `kubernetes_persistent_volume` | `postgres-pv` | PostgreSQL storage |
+| `kubernetes_persistent_volume` | `minio-pv` | MinIO storage |
+| `kubernetes_persistent_volume_claim` | `postgres-pvc` | PostgreSQL claim |
+| `kubernetes_persistent_volume_claim` | `minio-pvc` | MinIO claim |
+| `kubernetes_secret` | `postgres-secret` | DB credentials |
+| `kubernetes_deployment` | `postgres` | PostgreSQL database |
+| `kubernetes_deployment` | `minio` | MinIO S3 storage |
+| `kubernetes_service` | `postgres` (ClusterIP) | Internal DB access |
+| `kubernetes_service` | `minio` (NodePort) | MinIO Console |
+
+### Resource Diagram
+```
+┌──────────────────────────────────────────────────────────────┐
+│ Namespace: storage-demo                                       │
+│                                                               │
+│  ┌─────────────────────┐      ┌─────────────────────┐       │
+│  │ PV: postgres-pv     │      │ PV: minio-pv        │       │
+│  │ /opt/.../postgres   │      │ /opt/.../minio      │       │
+│  └──────────┬──────────┘      └──────────┬──────────┘       │
+│             │                             │                   │
+│  ┌──────────▼──────────┐      ┌──────────▼──────────┐       │
+│  │ PVC: postgres-pvc   │      │ PVC: minio-pvc      │       │
+│  └──────────┬──────────┘      └──────────┬──────────┘       │
+│             │                             │                   │
+│  ┌──────────▼──────────┐      ┌──────────▼──────────┐       │
+│  │ Deployment          │      │ Deployment          │       │
+│  │ postgres            │      │ minio               │       │
+│  │ Port: 5432          │      │ Port: 9000, 9001    │       │
+│  └──────────┬──────────┘      └──────────┬──────────┘       │
+│             │                             │                   │
+│  ┌──────────▼──────────┐      ┌──────────▼──────────┐       │
+│  │ Service: postgres   │      │ Service: minio      │       │
+│  │ ClusterIP           │      │ NodePort: 30900     │       │
+│  └─────────────────────┘      └─────────────────────┘       │
+└──────────────────────────────────────────────────────────────┘
+              │                             │
+              ▼                             ▼
+      Internal only              http://<PI_IP>:30900
+    (port-forward)                   (MinIO Console)
+```
+
+---
+
+## Service Endpoints
+
+| Service | Port | URL | Expected Result |
+|---------|------|-----|-----------------|
+| MinIO Console | 30900 | `http://<PI_IP>:30900` | MinIO login (minioadmin/minioadmin) |
+| MinIO API | 30901 | `http://<PI_IP>:30901` | S3 API endpoint |
+| PostgreSQL | 30543 | `<PI_IP>:30543` | TCP database |
+
+---
 
 ## Instructions
 
-1. Deploy storage examples:
+1. Deploy storage resources:
    ```bash
    terraform init
    terraform plan
    terraform apply
    ```
 
+---
+
 ## Verification Steps
 
 ### From your laptop:
 ```bash
-export KUBECONFIG=/home/pi/.kube/config
+export KUBECONFIG=~/.kube/pi-config
 
 # Check PersistentVolumes
 kubectl get pv
@@ -41,88 +104,52 @@ kubectl get pvc -n storage-demo
 
 # Check pods
 kubectl get pods -n storage-demo
-
-# Check storage classes
-kubectl get sc
 ```
 
-### Test data persistence:
+### Access MinIO:
 ```bash
-# Write data to the persistent volume
-kubectl exec -n storage-demo deploy/writer-app -- sh -c "echo 'Hello from Terraform! $(date)' >> /data/messages.txt"
-
-# Read the data
-kubectl exec -n storage-demo deploy/reader-app -- cat /shared-data/messages.txt
-
-# Delete the writer pod
-kubectl delete pod -n storage-demo -l app=writer
-
-# Wait for pod to restart and verify data still exists
-kubectl exec -n storage-demo deploy/writer-app -- cat /data/messages.txt
-```
-
-### Access MinIO (S3-compatible storage):
-```bash
-# Open MinIO console
+# Open MinIO Console
 open http://192.168.1.17:30900
 
-# Credentials: minioadmin / minioadmin
+# Login: minioadmin / minioadmin
 ```
 
-### SSH to Raspberry Pi to verify:
+### Access PostgreSQL:
 ```bash
-ssh pi@192.168.1.17
-
-# Check actual storage on host
-ls -la /opt/k8s-storage/
-
-# See data written by pods
-cat /opt/k8s-storage/shared-data/messages.txt
-
-# Check disk usage
-du -sh /opt/k8s-storage/*
-
-# Check PV status
-sudo k3s kubectl describe pv
-
-# Check storage in pods
-sudo k3s kubectl exec -n storage-demo deploy/writer-app -- df -h /data
+# Connect with psql
+psql -h 192.168.1.17 -p 30543 -U postgres
 ```
 
-### Test MinIO from CLI:
+### Test Persistence:
 ```bash
-# Install mc (MinIO client) if needed
-# brew install minio/stable/mc
+# Create data
+kubectl exec -n storage-demo deploy/postgres -- psql -U postgres -c "CREATE TABLE test (id serial, name text);"
+kubectl exec -n storage-demo deploy/postgres -- psql -U postgres -c "INSERT INTO test (name) VALUES ('hello');"
 
-# Configure mc
-mc alias set pi-minio http://192.168.1.17:30900 minioadmin minioadmin
+# Delete pod
+kubectl delete pod -n storage-demo -l app=postgres
 
-# Create a bucket
-mc mb pi-minio/test-bucket
-
-# Upload a file
-echo "test file" | mc pipe pi-minio/test-bucket/test.txt
-
-# List files
-mc ls pi-minio/test-bucket
+# Wait for restart, then check data still exists
+kubectl exec -n storage-demo deploy/postgres -- psql -U postgres -c "SELECT * FROM test;"
 ```
+
+---
 
 ## Expected Output
-- PersistentVolumes created on Raspberry Pi
-- Data persists across pod restarts
-- MinIO S3-compatible storage running
-- Shared storage between pods
+- MinIO Console at `http://192.168.1.17:30900`
+- Data persists when pods are deleted and recreated
+- PVCs show as "Bound"
+
+---
 
 ## Cleanup
 ```bash
 terraform destroy
-
-# Clean up host storage (on Pi)
-ssh pi@192.168.1.17 "sudo rm -rf /opt/k8s-storage/*"
 ```
 
+---
+
 ## Challenge
-- Create a dynamic provisioner
-- Set up NFS storage
-- Implement volume snapshots (concept)
-- Create storage quotas
+- Implement a StatefulSet instead of Deployment
+- Configure MinIO with multiple drives
+- Create storage classes with different reclaim policies

@@ -109,7 +109,7 @@ resource "kubernetes_deployment" "writer_app" {
           resources {
             limits = {
               cpu    = "50m"
-              memory = "64Mi"
+              memory = "32Mi"
             }
           }
         }
@@ -165,7 +165,7 @@ resource "kubernetes_deployment" "reader_app" {
           resources {
             limits = {
               cpu    = "50m"
-              memory = "64Mi"
+              memory = "32Mi"
             }
           }
         }
@@ -263,52 +263,18 @@ resource "kubernetes_deployment" "postgres" {
           }
 
           env {
-            name  = "POSTGRES_USER"
-            value = "admin"
-          }
-
-          env {
             name  = "POSTGRES_PASSWORD"
             value = var.postgres_password
           }
 
-          env {
-            name  = "POSTGRES_DB"
-            value = "demo"
-          }
-
-          env {
-            name  = "PGDATA"
-            value = "/var/lib/postgresql/data/pgdata"
-          }
-
           volume_mount {
-            name       = "postgres-storage"
+            name       = "postgres-data"
             mount_path = "/var/lib/postgresql/data"
-          }
-
-          resources {
-            limits = {
-              cpu    = "500m"
-              memory = "256Mi"
-            }
-            requests = {
-              cpu    = "100m"
-              memory = "128Mi"
-            }
-          }
-
-          liveness_probe {
-            exec {
-              command = ["pg_isready", "-U", "admin", "-d", "demo"]
-            }
-            initial_delay_seconds = 30
-            period_seconds        = 10
           }
         }
 
         volume {
-          name = "postgres-storage"
+          name = "postgres-data"
           persistent_volume_claim {
             claim_name = kubernetes_persistent_volume_claim.database_pvc.metadata[0].name
           }
@@ -418,13 +384,13 @@ resource "kubernetes_deployment" "minio" {
           args = ["server", "/data", "--console-address", ":9001"]
 
           port {
+            name           = "minio-api"
             container_port = 9000
-            name           = "api"
           }
 
           port {
+            name           = "minio-console"
             container_port = 9001
-            name           = "console"
           }
 
           env {
@@ -438,33 +404,13 @@ resource "kubernetes_deployment" "minio" {
           }
 
           volume_mount {
-            name       = "minio-storage"
+            name       = "minio-data"
             mount_path = "/data"
-          }
-
-          resources {
-            limits = {
-              cpu    = "500m"
-              memory = "512Mi"
-            }
-            requests = {
-              cpu    = "100m"
-              memory = "256Mi"
-            }
-          }
-
-          liveness_probe {
-            http_get {
-              path = "/minio/health/live"
-              port = 9000
-            }
-            initial_delay_seconds = 30
-            period_seconds        = 20
           }
         }
 
         volume {
-          name = "minio-storage"
+          name = "minio-data"
           persistent_volume_claim {
             claim_name = kubernetes_persistent_volume_claim.minio_pvc.metadata[0].name
           }
